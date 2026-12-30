@@ -21,6 +21,7 @@ export default function LoginPage() {
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors },
   } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
@@ -30,6 +31,9 @@ export default function LoginPage() {
       rememberMe: false,
     },
   });
+
+  const emailValue = watch("email");
+  const isUnverifiedError = Boolean(error && /not verified/i.test(error));
 
   const onSubmit = async (data: LoginInput) => {
     try {
@@ -60,7 +64,18 @@ export default function LoginPage() {
         {error && (
           <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs text-red-700 animate-in fade-in-50">
             <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-            <span>{error}</span>
+            <div className="space-y-1">
+              <p>{error}</p>
+              {isUnverifiedError && (
+                <Link
+                  href={`/verify-email${emailValue ? `?email=${encodeURIComponent(emailValue)}` : ""}`}
+                  className="inline-flex items-center gap-1 font-bold text-primary-purple hover:underline"
+                >
+                  Verify your email now
+                  <ArrowRight className="w-3 h-3" />
+                </Link>
+              )}
+            </div>
           </div>
         )}
 

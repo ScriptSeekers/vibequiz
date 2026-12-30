@@ -5,6 +5,15 @@ const smtpPass = process.env.SMTP_PASSWORD || "";
 const smtpHost = process.env.SMTP_HOST || "smtp.gmail.com";
 const smtpPort = Number(process.env.SMTP_PORT) || 587;
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 const transporter = nodemailer.createTransport({
   host: smtpHost,
   port: smtpPort,
@@ -36,7 +45,7 @@ export const emailService = {
         <div style="padding: 32px 28px; color: #1e293b;">
           <h2 style="font-size: 20px; font-weight: 700; margin-top: 0; color: #0f172a;">Verify Your Email Address</h2>
           <p style="font-size: 14px; line-height: 1.6; color: #475569;">
-            Hello ${userName || "Learner"},<br/>
+            Hello ${escapeHtml((userName || "").trim() || "Learner")},<br/>
             Thank you for registering with Vibe Quiz. Please use the 6-digit verification code below to verify your account and activate your study workspace:
           </p>
           <div style="text-align: center; margin: 32px 0;">
@@ -118,6 +127,8 @@ export const emailService = {
    * Sends student quiz report card directly to their inbox
    */
   async sendQuizReportEmail(toEmail: string, quizTitle: string, scorePercent: number, grade: string): Promise<boolean> {
+    const safeTitle = escapeHtml(quizTitle);
+    const safeGrade = escapeHtml(grade);
     try {
       await transporter.sendMail({
         from: `"Vibe Quiz Reports" <${smtpUser}>`,
@@ -126,10 +137,10 @@ export const emailService = {
         html: `
           <div style="font-family: sans-serif; max-width: 540px; padding: 28px; border: 1px solid #e2e8f0; border-radius: 16px; background: #ffffff;">
             <h2 style="color: #0f172a; margin-top: 0;">Assessment Completed!</h2>
-            <p>Congratulations on completing your evaluation for <strong>${quizTitle}</strong>.</p>
+            <p>Congratulations on completing your evaluation for <strong>${safeTitle}</strong>.</p>
             <div style="background: #f8fafc; padding: 18px; border-radius: 12px; margin: 20px 0;">
               <p style="margin: 0; font-size: 14px; color: #475569;">Score: <strong style="font-size: 20px; color: #7655E8;">${scorePercent}%</strong></p>
-              <p style="margin: 6px 0 0; font-size: 14px; color: #475569;">Performance Grade: <strong>${grade}</strong></p>
+              <p style="margin: 6px 0 0; font-size: 14px; color: #475569;">Performance Grade: <strong>${safeGrade}</strong></p>
             </div>
             <p style="font-size: 12px; color: #64748b;">Review full explanations and concept breakdowns on your dashboard.</p>
           </div>

@@ -71,7 +71,7 @@ export class SqliteAuthService implements IAuthService {
 
   async signUp(
     payload: SignupInput
-  ): Promise<{ user: UserProfile; token: string; requiresVerification: boolean }> {
+  ): Promise<{ user: UserProfile; token: string | null; requiresVerification: boolean }> {
     const res = await fetch(getApiUrl("/api/auth/signup"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -83,21 +83,31 @@ export class SqliteAuthService implements IAuthService {
     });
 
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.user || !data.token) {
+    if (!res.ok || !data.user) {
       throw new Error(data.detail || data.error || "Could not create account. Please try again.");
     }
 
-    const session: AuthSession = {
-      user: data.user,
-      token: data.token,
-      isAuthenticated: true,
-      isMock: false,
-    };
-    saveStoredSession(session);
+    const requiresVerification = Boolean(data.requiresVerification);
+    if (data.token && !requiresVerification) {
+      const session: AuthSession = {
+        user: data.user,
+        token: data.token,
+        isAuthenticated: true,
+        isMock: false,
+      };
+      saveStoredSession(session);
+    } else if (typeof window !== "undefined") {
+      try {
+        sessionStorage.setItem("vibe_quiz_pending_verify_email", data.user.email);
+      } catch {
+        // ignore storage errors
+      }
+    }
+
     return {
       user: data.user,
-      token: data.token,
-      requiresVerification: Boolean(data.requiresVerification),
+      token: data.token ?? null,
+      requiresVerification,
     };
   }
 
@@ -148,19 +158,38 @@ export class SqliteAuthService implements IAuthService {
     };
   }
 
-  async verifyEmail(data: VerifyEmailInput): Promise<{ success: boolean; message: string }> {
+  async verifyEmail(data: VerifyEmailInput & { email?: string }): Promise<{ success: boolean; message: string }> {
     const session = readStoredSession();
+    const pendingEmail =
+      typeof window !== "undefined" ? sessionStorage.getItem("vibe_quiz_pending_verify_email") : null;
+    const targetEmail = data.email || session?.user?.email || pendingEmail || "";
+
     const res = await fetch(getApiUrl("/api/auth/verify-code"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        email: session?.user?.email || "",
+        email: targetEmail,
         code: data.code,
       }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(body.detail || body.error || "Invalid or expired verification code.");
+    }
+    if (body.user && body.token) {
+      saveStoredSession({
+        user: body.user,
+        token: body.token,
+        isAuthenticated: true,
+        isMock: false,
+      });
+    }
+    if (typeof window !== "undefined") {
+      try {
+        sessionStorage.removeItem("vibe_quiz_pending_verify_email");
+      } catch {
+        // ignore
+      }
     }
     return { success: true, message: body.message || "Email verified successfully." };
   }

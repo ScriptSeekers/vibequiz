@@ -89,7 +89,7 @@ function CreateQuizFormContent() {
     control,
     watch,
     setValue,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, dirtyFields },
   } = useForm<QuizCreationInput>({
     resolver: zodResolver(quizCreationSchema),
     defaultValues: {
@@ -198,9 +198,15 @@ function CreateQuizFormContent() {
                       value={field.value}
                       onChange={(doc) => {
                         field.onChange(doc);
-                        if (doc && !watch("subject")) {
-                          setValue("subject", "Document Review");
-                          setValue("topic", doc.fileName.replace(/\.pdf$/i, ""));
+                        if (doc) {
+                          const inferredTopic =
+                            doc.extractedTopics?.[0] || doc.fileName.replace(/\.pdf$/i, "");
+                          if (!dirtyFields.subject || !watch("subject")) {
+                            setValue("subject", "Document Review");
+                          }
+                          if (!dirtyFields.topic || !watch("topic")) {
+                            setValue("topic", inferredTopic);
+                          }
                         }
                       }}
                     />

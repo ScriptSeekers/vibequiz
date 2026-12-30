@@ -62,8 +62,8 @@ function QuizAttemptContent() {
         if (generatedQuiz && (!quizIdParam || generatedQuiz.id === quizIdParam)) {
           targetQuiz = generatedQuiz;
         } else if (quizIdParam) {
-          // 2. Fetch from service storage
-          targetQuiz = await quizService.getQuizById(quizIdParam);
+          // 2. Fetch from service storage without exposing answer keys during active attempt
+          targetQuiz = await quizService.getQuizById(quizIdParam, false);
         }
 
         if (!targetQuiz) {
@@ -98,7 +98,6 @@ function QuizAttemptContent() {
     const interval = setInterval(() => {
       const isExpired = decrementTimer();
       if (isExpired) {
-        alert("Time limit expired! Your examination has been automatically submitted.");
         void handleFinalSubmit();
       }
     }, 1000);

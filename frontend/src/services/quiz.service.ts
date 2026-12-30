@@ -53,7 +53,7 @@ export interface IQuizService {
     config: QuizCreationFormValues
   ): Promise<Question>;
   saveQuiz(quiz: Quiz): Promise<Quiz>;
-  getQuizById(id: string): Promise<Quiz | null>;
+  getQuizById(id: string, includeAnswers?: boolean): Promise<Quiz | null>;
   getAllQuizzes(): Promise<Quiz[]>;
   deleteQuiz(id: string): Promise<boolean>;
   getClientView(questions: Question[]): QuestionClientView[];
@@ -127,7 +127,7 @@ class MockQuizService implements IQuizService {
 
     // Fallback to curriculum synthesis engine if API is unavailable
     if (questions.length === 0) {
-      const count = Math.min(Math.max(config.questionCount, 5), 50);
+      const count = Math.min(Math.max(config.questionCount, 1), 50);
       const availableTypes: QuestionType[] =
         config.questionTypes.length > 0 ? config.questionTypes : ["single-choice"];
 
@@ -200,11 +200,38 @@ class MockQuizService implements IQuizService {
     questionIndex: number,
     config: QuizCreationFormValues
   ): Promise<Question> {
-    await new Promise((r) => setTimeout(r, 800));
     const availableTypes: QuestionType[] =
       config.questionTypes.length > 0 ? config.questionTypes : ["single-choice"];
-    const qType = availableTypes[questionIndex % availableTypes.length];
+    const qType = availableTypes[(Math.max(1, questionIndex) - 1) % availableTypes.length];
     const qDiff = config.difficulty === "mixed" ? "medium" : (config.difficulty as QuestionDifficulty);
+
+    if (typeof window !== "undefined") {
+      try {
+        const res = await fetch(getApiUrl("/api/generate-quiz"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...config,
+            questionCount: 1,
+            questionTypes: [qType],
+            customInstructions: `Generate 1 fresh replacement question #${questionIndex}. ${config.customInstructions || ""}`.trim(),
+            documentContext: config.uploadedDocument?.extractedText || undefined,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.questions) && data.questions.length > 0) {
+            const candidate = { ...data.questions[0], order: questionIndex };
+            const parsed = generatedQuestionSchema.safeParse(candidate);
+            if (parsed.success) {
+              return parsed.data;
+            }
+          }
+        }
+      } catch (e) {
+        console.warn("Live single-question regeneration fallback:", e);
+      }
+    }
 
     const question = this.createMockQuestion(
       questionIndex,
@@ -214,7 +241,6 @@ class MockQuizService implements IQuizService {
       config.topic
     );
 
-    // Validate
     generatedQuestionSchema.parse(question);
     return question;
   }
@@ -244,12 +270,15 @@ class MockQuizService implements IQuizService {
     return updated;
   }
 
-  async getQuizById(id: string): Promise<Quiz | null> {
+  async getQuizById(id: string, includeAnswers = true): Promise<Quiz | null> {
     if (typeof window !== "undefined" && isExternalBackendConfigured()) {
       try {
-        const res = await fetch(getApiUrl(`/api/quizzes/${encodeURIComponent(id)}`), {
-          headers: getAuthHeaders(),
-        });
+        const res = await fetch(
+          getApiUrl(`/api/quizzes/${encodeURIComponent(id)}?include_answers=${includeAnswers}`),
+          {
+            headers: getAuthHeaders(),
+          }
+        );
         if (res.ok) {
           const data = await res.json();
           if (data.quiz) return data.quiz;

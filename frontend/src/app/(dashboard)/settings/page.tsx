@@ -8,6 +8,7 @@ import {
   SunMoon,
   Trash2,
   CheckCircle2,
+  AlertCircle,
   AlertTriangle,
   LogOut,
   ShieldAlert,
@@ -26,7 +27,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useAuthStore } from "@/features/auth/auth-store";
-import { getApiUrl, getAuthHeaders, isExternalBackendConfigured } from "@/lib/api";
+import { clearUserDataCaches, getApiUrl, getAuthHeaders, isExternalBackendConfigured } from "@/lib/api";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -36,6 +37,7 @@ export default function SettingsPage() {
   const [newPassword, setNewPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [passwordSuccess, setPasswordSuccess] = React.useState(false);
+  const [passwordError, setPasswordError] = React.useState<string | null>(null);
 
   const [emailDigest, setEmailDigest] = React.useState(true);
   const [streakAlerts, setStreakAlerts] = React.useState(true);
@@ -46,8 +48,19 @@ export default function SettingsPage() {
 
   const handlePasswordUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setPasswordError(null);
+    setPasswordSuccess(false);
+
+    if (!currentPassword) {
+      setPasswordError("Please enter your current password.");
+      return;
+    }
     if (!newPassword || newPassword !== confirmPassword) {
-      alert("Passwords do not match or field is empty.");
+      setPasswordError("New passwords do not match or field is empty.");
+      return;
+    }
+    if (newPassword.length < 8 || !/[A-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      setPasswordError("Password must be at least 8 characters and include an uppercase letter and a number.");
       return;
     }
 
@@ -63,11 +76,11 @@ export default function SettingsPage() {
         });
         if (!res.ok) {
           const payload = await res.json().catch(() => ({}));
-          alert(payload.detail || "Could not update password.");
+          setPasswordError(payload.detail || "Could not update password.");
           return;
         }
       } catch {
-        alert("Unable to reach backend server.");
+        setPasswordError("Unable to reach backend server.");
         return;
       }
     }
@@ -80,8 +93,7 @@ export default function SettingsPage() {
   };
 
   const handleResetHistory = async () => {
-    localStorage.removeItem("vibe_quiz_saved_results");
-    localStorage.removeItem("vibe_quiz_saved_quizzes");
+    clearUserDataCaches();
 
     if (isExternalBackendConfigured()) {
       try {
@@ -142,6 +154,13 @@ export default function SettingsPage() {
             <div className="p-3 mb-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
               <span>Password updated successfully.</span>
+            </div>
+          )}
+
+          {passwordError && (
+            <div className="p-3 mb-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+              <span>{passwordError}</span>
             </div>
           )}
 

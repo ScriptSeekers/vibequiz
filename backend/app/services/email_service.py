@@ -1,3 +1,4 @@
+import html
 import secrets
 import smtplib
 import time
@@ -10,50 +11,85 @@ from app.config import settings
 from app.database import get_db
 
 _CODE_TTL_SECONDS = 15 * 60  # 15 minutes
+_RESEND_COOLDOWN_SECONDS = 45
+_MAX_OTP_ATTEMPTS = 5
 
 
 def _generate_otp() -> str:
     return f"{secrets.randbelow(900000) + 100000}"
 
 
+def _check_cooldown(email: str, purpose: str) -> Optional[int]:
+    normalized = email.strip().lower()
+    now_ts = time.time()
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT last_sent_at FROM verification_codes WHERE email = ? AND purpose = ?",
+            (normalized, purpose),
+        ).fetchone()
+        if row and row["last_sent_at"]:
+            elapsed = now_ts - float(row["last_sent_at"])
+            if elapsed < _RESEND_COOLDOWN_SECONDS:
+                return int(_RESEND_COOLDOWN_SECONDS - elapsed)
+    return None
+
+
 def _store_code(email: str, code: str, purpose: str = "verify_email") -> None:
     normalized = email.strip().lower()
-    expires_at = time.time() + _CODE_TTL_SECONDS
+    now_ts = time.time()
+    expires_at = now_ts + _CODE_TTL_SECONDS
     now_iso = datetime.now(timezone.utc).isoformat()
     with get_db() as conn:
         conn.execute(
             """
-            INSERT INTO verification_codes (email, code, purpose, expires_at, created_at)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(email) DO UPDATE SET
+            INSERT INTO verification_codes (email, purpose, code, attempts, last_sent_at, expires_at, created_at)
+            VALUES (?, ?, ?, 0, ?, ?, ?)
+            ON CONFLICT(email, purpose) DO UPDATE SET
                 code = excluded.code,
-                purpose = excluded.purpose,
+                attempts = 0,
+                last_sent_at = excluded.last_sent_at,
                 expires_at = excluded.expires_at,
                 created_at = excluded.created_at
             """,
-            (normalized, code, purpose, expires_at, now_iso),
+            (normalized, purpose, code, now_ts, expires_at, now_iso),
         )
 
 
-def verify_code(email: str, code: str, purpose: Optional[str] = None) -> bool:
+def verify_code(email: str, code: str, purpose: str = "verify_email") -> bool:
     normalized = email.strip().lower()
     submitted = code.strip()
 
     with get_db() as conn:
         row = conn.execute(
-            "SELECT code, purpose, expires_at FROM verification_codes WHERE email = ?",
-            (normalized,),
+            "SELECT code, attempts, expires_at FROM verification_codes WHERE email = ? AND purpose = ?",
+            (normalized, purpose),
         ).fetchone()
         if not row:
             return False
-        if time.time() > row["expires_at"]:
-            conn.execute("DELETE FROM verification_codes WHERE email = ?", (normalized,))
-            return False
-        if purpose and row["purpose"] != purpose:
+        if time.time() > float(row["expires_at"]) or int(row["attempts"]) >= _MAX_OTP_ATTEMPTS:
+            conn.execute(
+                "DELETE FROM verification_codes WHERE email = ? AND purpose = ?",
+                (normalized, purpose),
+            )
             return False
         if secrets.compare_digest(row["code"], submitted):
-            conn.execute("DELETE FROM verification_codes WHERE email = ?", (normalized,))
+            conn.execute(
+                "DELETE FROM verification_codes WHERE email = ? AND purpose = ?",
+                (normalized, purpose),
+            )
             return True
+
+        next_attempts = int(row["attempts"]) + 1
+        if next_attempts >= _MAX_OTP_ATTEMPTS:
+            conn.execute(
+                "DELETE FROM verification_codes WHERE email = ? AND purpose = ?",
+                (normalized, purpose),
+            )
+        else:
+            conn.execute(
+                "UPDATE verification_codes SET attempts = ? WHERE email = ? AND purpose = ?",
+                (next_attempts, normalized, purpose),
+            )
         return False
 
 
@@ -75,12 +111,17 @@ def _send_smtp_html(to_email: str, subject: str, html_body: str, sender_label: s
         server.sendmail(settings.SMTP_USER, [to_email], msg.as_string())
 
 
-def send_verification_email(to_email: str, full_name: Optional[str] = None) -> Tuple[bool, str]:
+def send_verification_email(to_email: str, full_name: str | None = None, enforce_cooldown: bool = True) -> Tuple[bool, str]:
     normalized = to_email.strip().lower()
+    if enforce_cooldown:
+        remaining = _check_cooldown(normalized, "verify_email")
+        if remaining is not None and remaining > 0:
+            return False, f"Please wait {remaining}s before requesting another verification code."
+
     code = _generate_otp()
     _store_code(normalized, code, purpose="verify_email")
 
-    display_name = (full_name or "").strip() or "Learner"
+    safe_name = html.escape((full_name or "").strip() or "Learner")
     year = datetime.now(timezone.utc).year
 
     html_content = f"""
@@ -92,7 +133,7 @@ def send_verification_email(to_email: str, full_name: Optional[str] = None) -> T
       <div style="padding: 32px 28px; color: #1e293b;">
         <h2 style="font-size: 20px; font-weight: 700; margin-top: 0; color: #0f172a;">Verify Your Email Address</h2>
         <p style="font-size: 14px; line-height: 1.6; color: #475569;">
-          Hello {display_name},<br/>
+          Hello {safe_name},<br/>
           Thank you for registering with Vibe Quiz. Please use the 6-digit verification code below to verify your account and activate your study workspace:
         </p>
         <div style="text-align: center; margin: 32px 0;">
@@ -125,6 +166,10 @@ def send_verification_email(to_email: str, full_name: Optional[str] = None) -> T
 
 def send_password_reset_email(to_email: str) -> Tuple[bool, str]:
     normalized = to_email.strip().lower()
+    remaining = _check_cooldown(normalized, "reset_password")
+    if remaining is not None and remaining > 0:
+        return False, f"Please wait {remaining}s before requesting another reset code."
+
     code = _generate_otp()
     _store_code(normalized, code, purpose="reset_password")
 
@@ -159,13 +204,15 @@ def send_password_reset_email(to_email: str) -> Tuple[bool, str]:
 
 def send_quiz_scorecard_email(to_email: str, quiz_title: str, score_percent: float, grade: str) -> Tuple[bool, str]:
     normalized = to_email.strip().lower()
+    safe_title = html.escape(quiz_title)
+    safe_grade = html.escape(grade)
     html_content = f"""
     <div style="font-family: 'Segoe UI', Tahoma, sans-serif; max-width: 540px; margin: 0 auto; padding: 28px; border: 1px solid #e2e8f0; border-radius: 16px; background: #ffffff;">
       <h2 style="color: #0f172a; margin-top: 0;">Assessment Completed!</h2>
-      <p style="font-size: 14px; color: #475569;">Congratulations on completing <strong>{quiz_title}</strong>.</p>
+      <p style="font-size: 14px; color: #475569;">Congratulations on completing <strong>{safe_title}</strong>.</p>
       <div style="background: #f8fafc; padding: 18px; border-radius: 12px; margin: 20px 0;">
         <p style="margin: 0; font-size: 14px; color: #475569;">Score: <strong style="font-size: 22px; color: #7655E8;">{round(score_percent)}%</strong></p>
-        <p style="margin: 8px 0 0; font-size: 14px; color: #475569;">Performance Grade: <strong>{grade}</strong></p>
+        <p style="margin: 8px 0 0; font-size: 14px; color: #475569;">Performance Grade: <strong>{safe_grade}</strong></p>
       </div>
       <p style="font-size: 12px; color: #64748b; margin-bottom: 0;">Review full explanations and topic breakdowns on your Vibe Quiz dashboard.</p>
     </div>

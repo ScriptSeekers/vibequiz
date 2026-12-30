@@ -13,7 +13,7 @@ export interface AuthSession {
 
 export interface IAuthService {
   signIn(credentials: LoginInput): Promise<{ user: UserProfile; token: string }>;
-  signUp(data: SignupInput): Promise<{ user: UserProfile; token: string; requiresVerification: boolean }>;
+  signUp(data: SignupInput): Promise<{ user: UserProfile; token: string | null; requiresVerification: boolean }>;
   signOut(): Promise<void>;
   forgotPassword(data: ForgotPasswordInput): Promise<{ message: string }>;
   resetPassword(data: ResetPasswordInput): Promise<{ message: string }>;
@@ -23,13 +23,51 @@ export interface IAuthService {
 }
 
 const STORAGE_KEY = "vibe_quiz_auth_session";
+const MOCK_USERS_KEY = "vibe_quiz_mock_users";
+
+async function digestPassword(password: string, salt: string): Promise<string> {
+  const raw = `${salt}:${password}`;
+  if (typeof crypto !== "undefined" && crypto.subtle) {
+    const encoded = new TextEncoder().encode(raw);
+    const hashBuffer = await crypto.subtle.digest("SHA-256", encoded);
+    return Array.from(new Uint8Array(hashBuffer))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  return raw;
+}
+
+interface StoredMockAccount {
+  user: UserProfile;
+  salt: string;
+  passwordDigest: string;
+}
 
 /**
  * MockAuthService
- * Realistic frontend mock adapter simulating asynchronous network calls,
- * session storage, and clear non-production disclosures.
+ * Local-only offline fallback when no external backend URL is configured.
+ * Enforces real registered credentials stored per account in localStorage.
  */
 class MockAuthService implements IAuthService {
+  private getMockAccounts(): Record<string, StoredMockAccount> {
+    if (typeof window === "undefined") return {};
+    try {
+      const data = localStorage.getItem(MOCK_USERS_KEY);
+      return data ? JSON.parse(data) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private saveMockAccounts(accounts: Record<string, StoredMockAccount>) {
+    if (typeof window === "undefined") return;
+    try {
+      localStorage.setItem(MOCK_USERS_KEY, JSON.stringify(accounts));
+    } catch (e) {
+      console.warn("Failed to save mock account directory", e);
+    }
+  }
+
   private getStoredSession(): AuthSession | null {
     if (typeof window === "undefined") return null;
     try {
@@ -59,40 +97,54 @@ class MockAuthService implements IAuthService {
   }
 
   async signIn(credentials: LoginInput): Promise<{ user: UserProfile; token: string }> {
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await new Promise((resolve) => setTimeout(resolve, 400));
 
-    if (credentials.password === "wrongpassword") {
+    const emailKey = credentials.email.trim().toLowerCase();
+    const accounts = this.getMockAccounts();
+    const account = accounts[emailKey];
+
+    if (!account) {
+      throw new Error("Invalid email or password. Please create an account first.");
+    }
+
+    const expectedDigest = await digestPassword(credentials.password, account.salt);
+    if (expectedDigest !== account.passwordDigest) {
       throw new Error("Invalid email or password. Please try again.");
+    }
+
+    const session: AuthSession = {
+      user: account.user,
+      token: `mock_jwt_token_${Date.now()}`,
+      isAuthenticated: true,
+      isMock: true,
+    };
+
+    this.saveSession(session);
+    return { user: account.user, token: session.token! };
+  }
+
+  async signUp(data: SignupInput): Promise<{ user: UserProfile; token: string | null; requiresVerification: boolean }> {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+
+    const emailKey = data.email.trim().toLowerCase();
+    const accounts = this.getMockAccounts();
+    if (accounts[emailKey]) {
+      throw new Error("An account with this email already exists.");
     }
 
     const user: UserProfile = {
       ...MOCK_USER,
-      email: credentials.email,
-      fullName: credentials.email.split("@")[0].replace(".", " ").replace(/^\w/, (c) => c.toUpperCase()),
-    };
-
-    const session: AuthSession = {
-      user,
-      token: `mock_jwt_token_${Date.now()}`,
-      isAuthenticated: true,
-      isMock: true,
-    };
-
-    this.saveSession(session);
-    return { user, token: session.token! };
-  }
-
-  async signUp(data: SignupInput): Promise<{ user: UserProfile; token: string; requiresVerification: boolean }> {
-    await new Promise((resolve) => setTimeout(resolve, 800));
-
-    const user: UserProfile = {
-      ...MOCK_USER,
       id: `usr_${Date.now()}`,
-      fullName: data.fullName,
-      email: data.email,
+      fullName: data.fullName.trim(),
+      email: emailKey,
       createdAt: new Date().toISOString(),
     };
 
+    const salt = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    const passwordDigest = await digestPassword(data.password, salt);
+    accounts[emailKey] = { user, salt, passwordDigest };
+    this.saveMockAccounts(accounts);
+
     const session: AuthSession = {
       user,
       token: `mock_jwt_token_${Date.now()}`,
@@ -101,7 +153,7 @@ class MockAuthService implements IAuthService {
     };
 
     this.saveSession(session);
-    return { user, token: session.token!, requiresVerification: true };
+    return { user, token: session.token!, requiresVerification: false };
   }
 
   async signOut(): Promise<void> {

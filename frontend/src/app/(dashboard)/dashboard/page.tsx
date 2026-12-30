@@ -16,6 +16,7 @@ import {
 import { useAuthStore } from "@/features/auth/auth-store";
 import { resultsService } from "@/services/results.service";
 import { quizService } from "@/services/quiz.service";
+import { computeStudyStreak, computeRollingScoreTrend } from "@/services/analytics.service";
 import {
   MOCK_SUGGESTED_TOPICS,
   RecentQuizItem,
@@ -79,30 +80,7 @@ export default function DashboardPage() {
               )
             : 0;
 
-        // Calculate study streak
-        const attemptDates = Array.from(
-          new Set(
-            results.map((r) => new Date(r.completedAt).toISOString().split("T")[0])
-          )
-        ).sort().reverse();
-
-        let streak = 0;
-        const today = new Date().toISOString().split("T")[0];
-        const yesterday = new Date(Date.now() - 86400000).toISOString().split("T")[0];
-
-        if (attemptDates.length > 0 && (attemptDates[0] === today || attemptDates[0] === yesterday)) {
-          let cur = new Date(attemptDates[0]);
-          for (const dateStr of attemptDates) {
-            const d = new Date(dateStr);
-            const diffDays = Math.round((cur.getTime() - d.getTime()) / 86400000);
-            if (diffDays <= 1) {
-              streak += 1;
-              cur = d;
-            } else {
-              break;
-            }
-          }
-        }
+        const streak = computeStudyStreak(results);
 
         setStats({
           totalQuizzes,
@@ -140,16 +118,7 @@ export default function DashboardPage() {
 
         // Score trend for charts (chronological order)
         if (results.length > 0) {
-          const chronological = [...results].reverse();
-          const trend: PerformanceTrendPoint[] = chronological.slice(-7).map((r) => {
-            const d = new Date(r.completedAt);
-            return {
-              date: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
-              score: Math.round(r.scorePercentage),
-              platformAvg: 75,
-            };
-          });
-          setScoreTrend(trend);
+          setScoreTrend(computeRollingScoreTrend(results, 7));
 
           // Subject-wise performance
           const subjMap: Record<string, { totalScore: number; count: number }> = {};

@@ -1,6 +1,17 @@
 import { Quiz } from "@/types/quiz";
 import { QuizResult, QuestionResultItem, TopicPerformance, PerformanceGrade } from "@/types/result";
-import { getApiUrl, getAuthHeaders, isExternalBackendConfigured } from "@/lib/api";
+import { getApiUrl, getAuthHeaders, getAuthToken, isExternalBackendConfigured } from "@/lib/api";
+
+function normalizeTrueFalse(value: unknown): string {
+  const s = String(value ?? "").trim().toLowerCase();
+  if (s === "true" || s === "opt_true" || s === "opt_a" || s === "t" || s === "1" || s === "yes") {
+    return "opt_true";
+  }
+  if (s === "false" || s === "opt_false" || s === "opt_b" || s === "f" || s === "0" || s === "no") {
+    return "opt_false";
+  }
+  return s;
+}
 
 export interface IResultsService {
   evaluateQuiz(
@@ -42,7 +53,34 @@ class MockResultsService implements IResultsService {
     timeSpentSeconds: number,
     attemptId?: string
   ): Promise<QuizResult> {
-    // Deterministic evaluation against authoritative server questions
+    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
+      try {
+        const res = await fetch(getApiUrl("/api/results/evaluate"), {
+          method: "POST",
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            quizId: quiz.id,
+            userAnswers,
+            timeSpentSeconds,
+            attemptId,
+            quizSnapshot: quiz,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.result) {
+            const all = this.getStoredResults();
+            all[data.result.id] = data.result;
+            this.saveStoredResults(all);
+            return data.result;
+          }
+        }
+      } catch (e) {
+        console.warn("Server-side evaluation unavailable, using local fallback:", e);
+      }
+    }
+
+    // Client-side fallback evaluation for offline/guest sessions
     const questionResults: QuestionResultItem[] = [];
     let correctCount = 0;
     let incorrectCount = 0;
@@ -99,18 +137,31 @@ class MockResultsService implements IResultsService {
         const hasNoExtras = userKeys.every((k) => correctKeys.includes(k));
         isCorrect = hasAllCorrect && hasNoExtras;
       } else if (q.type === "fill-in-the-blank") {
-        const targetStr = String(q.correctAnswer).toLowerCase().trim();
-        const userStr = String(userAns).toLowerCase().trim();
-        isCorrect = targetStr === userStr;
+        const targetStr = String(q.correctAnswer ?? "").replace(/\s+/g, " ").toLowerCase().trim();
+        const userStr = String(userAns).replace(/\s+/g, " ").toLowerCase().trim();
+        isCorrect = Boolean(targetStr) && targetStr === userStr;
       } else if (q.type === "short-answer") {
-        // Conceptual answers evaluated with heuristic keyword matching
-        const targetWords = String(q.correctAnswer).toLowerCase().split(/\s+/);
-        const userStr = String(userAns).toLowerCase();
-        const matches = targetWords.filter((w) => w.length > 3 && userStr.includes(w));
-        isCorrect = matches.length >= 2 || userStr.length > 20;
+        const targetStr = String(q.correctAnswer ?? "").replace(/\s+/g, " ").toLowerCase().trim();
+        const userStr = String(userAns).replace(/\s+/g, " ").toLowerCase().trim();
+        if (!targetStr || !userStr) {
+          isCorrect = false;
+        } else if (
+          userStr === targetStr ||
+          (targetStr.length >= 4 && (userStr.includes(targetStr) || (userStr.length >= 4 && targetStr.includes(userStr))))
+        ) {
+          isCorrect = true;
+        } else {
+          const keywords = (targetStr.match(/[a-z0-9]+/g) || []).filter((w) => w.length >= 3);
+          const userWords = new Set(userStr.match(/[a-z0-9]+/g) || []);
+          const matches = keywords.filter((w) => userWords.has(w) || userStr.includes(w));
+          const required = keywords.length <= 2 ? 1 : Math.max(2, Math.ceil(keywords.length / 2));
+          isCorrect = keywords.length > 0 && matches.length >= required;
+        }
+      } else if (q.type === "true-false") {
+        isCorrect = normalizeTrueFalse(q.correctAnswer) === normalizeTrueFalse(userAns);
       } else {
-        // Single choice, True/False, Scenario
-        isCorrect = String(q.correctAnswer) === String(userAns);
+        // Single choice, Scenario
+        isCorrect = String(q.correctAnswer ?? "").trim().toLowerCase() === String(userAns).trim().toLowerCase();
       }
 
       if (isCorrect) {

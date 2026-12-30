@@ -8,6 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { MailCheck, RefreshCw, CheckCircle2, AlertCircle, ArrowRight } from "lucide-react";
 import { verifyEmailSchema, VerifyEmailInput } from "@/lib/validations/auth";
 import { getApiUrl } from "@/lib/api";
+import { useAuthStore } from "@/features/auth/auth-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,11 +16,29 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 
 function VerifyEmailForm() {
   const searchParams = useSearchParams();
-  const emailParam = searchParams.get("email") || "your email address";
+  const { checkAuth } = useAuthStore();
+  const paramEmail = searchParams.get("email") || "";
+  const [pendingEmail, setPendingEmail] = React.useState("");
+
+  React.useEffect(() => {
+    if (paramEmail) return;
+    try {
+      const pending = sessionStorage.getItem("vibe_quiz_pending_verify_email");
+      if (pending) {
+        queueMicrotask(() => setPendingEmail(pending));
+      }
+    } catch {
+      // ignore
+    }
+  }, [paramEmail]);
+
+  const resolvedEmail = paramEmail || pendingEmail;
+  const emailParam = resolvedEmail || "your email address";
 
   const [isLoading, setIsLoading] = React.useState(false);
   const [resendCooldown, setResendCooldown] = React.useState(30);
   const [successMessage, setSuccessMessage] = React.useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = React.useState<string | null>(null);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
 
   const {
@@ -43,20 +62,37 @@ function VerifyEmailForm() {
   const onSubmit = async (data: VerifyEmailInput) => {
     setIsLoading(true);
     setErrorMessage(null);
+    setInfoMessage(null);
     try {
-      // Verify against the Render FastAPI SMTP verification endpoint (or local API route)
       const verifyRes = await fetch(getApiUrl("/api/auth/verify-code"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: emailParam, code: data.code }),
+        body: JSON.stringify({ email: resolvedEmail, code: data.code }),
       });
 
+      const payload = await verifyRes.json().catch(() => ({}));
       if (verifyRes.ok) {
+        if (payload.user && payload.token && typeof window !== "undefined") {
+          try {
+            localStorage.setItem(
+              "vibe_quiz_auth_session",
+              JSON.stringify({
+                user: payload.user,
+                token: payload.token,
+                isAuthenticated: true,
+                isMock: false,
+              })
+            );
+            sessionStorage.removeItem("vibe_quiz_pending_verify_email");
+          } catch {
+            // ignore storage failure
+          }
+        }
+        await checkAuth();
         setSuccessMessage("Your email has been successfully verified! You can now access your dashboard.");
         return;
       }
 
-      const payload = await verifyRes.json().catch(() => ({}));
       setErrorMessage(
         payload.detail || payload.error || "Invalid or expired code. Please check your inbox or click resend."
       );
@@ -69,21 +105,22 @@ function VerifyEmailForm() {
   };
 
   const handleResend = async () => {
-    if (resendCooldown > 0) return;
+    if (resendCooldown > 0 || !resolvedEmail) return;
     setResendCooldown(45);
     setErrorMessage(null);
+    setInfoMessage(null);
     try {
       const res = await fetch(getApiUrl("/api/auth/send-verification"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: emailParam }),
+        body: JSON.stringify({ email: resolvedEmail }),
       });
       if (!res.ok) {
         const payload = await res.json().catch(() => ({}));
         setErrorMessage(payload.detail || payload.error || "Could not resend verification email.");
         return;
       }
-      alert("A new verification code has been dispatched to " + emailParam);
+      setInfoMessage(`A new verification code has been dispatched to ${resolvedEmail}.`);
     } catch {
       setErrorMessage("Could not connect to email service. Please try again shortly.");
     }
@@ -125,6 +162,13 @@ function VerifyEmailForm() {
           </div>
         ) : (
           <>
+            {infoMessage && (
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-2.5 text-xs text-emerald-800">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{infoMessage}</span>
+              </div>
+            )}
+
             {errorMessage && (
               <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 flex items-start gap-2.5 text-xs text-red-700">
                 <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />

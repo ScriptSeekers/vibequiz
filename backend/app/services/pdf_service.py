@@ -33,5 +33,9 @@ def extract_pdf_content(pdf_bytes: bytes) -> Tuple[int, str, List[str]]:
     combined = "\n\n".join(chunks)
     combined = re.sub(r"[ \t]+", " ", combined)
     combined = re.sub(r"\n{3,}", "\n\n", combined).strip()
+    if len(combined) < 30:
+        raise ValueError(
+            "Could not extract readable text from this PDF. Please upload a text-based PDF (scanned image-only PDFs are not supported)."
+        )
     topics = _extract_topic_hints(combined)
     return page_count, combined[:15000], topics

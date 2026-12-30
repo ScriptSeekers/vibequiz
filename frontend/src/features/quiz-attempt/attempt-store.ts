@@ -13,6 +13,7 @@ interface AttemptState {
   selectedAnswers: Record<string, string | string[]>;
   markedForReview: Record<string, boolean>;
   timeRemainingSeconds: number;
+  elapsedSeconds: number;
   isTimerRunning: boolean;
   isSubmitting: boolean;
   isCompleted: boolean;
@@ -38,6 +39,7 @@ export const useAttemptStore = create<AttemptState>()(
       selectedAnswers: {},
       markedForReview: {},
       timeRemainingSeconds: 0,
+      elapsedSeconds: 0,
       isTimerRunning: false,
       isSubmitting: false,
       isCompleted: false,
@@ -61,6 +63,7 @@ export const useAttemptStore = create<AttemptState>()(
           selectedAnswers: {},
           markedForReview: {},
           timeRemainingSeconds: initialSeconds,
+          elapsedSeconds: 0,
           isTimerRunning: quiz.timeLimitMinutes > 0,
           isSubmitting: false,
           isCompleted: false,
@@ -122,16 +125,23 @@ export const useAttemptStore = create<AttemptState>()(
   },
 
   submitAttempt: async () => {
-    const { quiz, isSubmitting } = get();
+    const { quiz, isSubmitting, startedAt, timeRemainingSeconds } = get();
     if (isSubmitting || !quiz) return "";
 
     set({ isSubmitting: true, isTimerRunning: false });
 
-    // Simulate network submission delay
-    await new Promise((r) => setTimeout(r, 600));
+    const elapsedFromClock = startedAt
+      ? Math.max(1, Math.round((Date.now() - new Date(startedAt).getTime()) / 1000))
+      : 1;
+    const computedElapsed =
+      quiz.timeLimitMinutes > 0
+        ? Math.max(1, Math.min(quiz.timeLimitMinutes * 60, quiz.timeLimitMinutes * 60 - timeRemainingSeconds || elapsedFromClock))
+        : elapsedFromClock;
+
+    await new Promise((r) => setTimeout(r, 300));
 
     const attemptId = `att_${Date.now()}`;
-    set({ isSubmitting: false, isCompleted: true });
+    set({ isSubmitting: false, isCompleted: true, elapsedSeconds: computedElapsed });
     return attemptId;
   },
 
@@ -143,6 +153,7 @@ export const useAttemptStore = create<AttemptState>()(
       selectedAnswers: {},
       markedForReview: {},
       timeRemainingSeconds: 0,
+      elapsedSeconds: 0,
       isTimerRunning: false,
       isSubmitting: false,
       isCompleted: false,

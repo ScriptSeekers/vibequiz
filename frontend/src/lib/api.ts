@@ -51,3 +51,31 @@ export function getAuthHeaders(extra: Record<string, string> = {}): Record<strin
     ...extra,
   };
 }
+
+const USER_DATA_CACHE_KEYS = [
+  "vibe_quiz_saved_quizzes",
+  "vibe_quiz_saved_results",
+  "vibe_quiz_attempt_store",
+  "vibe_quiz_active_store",
+];
+
+export function clearUserDataCaches(): void {
+  if (typeof window === "undefined") return;
+  for (const key of USER_DATA_CACHE_KEYS) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
+export function clearAllAuthAndDataCaches(): void {
+  clearUserDataCaches();
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem("vibe_quiz_auth_session");
+  } catch {
+    // Ignore storage errors
+  }
+}

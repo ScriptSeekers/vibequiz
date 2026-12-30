@@ -51,6 +51,15 @@ function QuizGenerationContent() {
   const [regeneratingQuestionId, setRegeneratingQuestionId] = React.useState<string | null>(null);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = React.useState(false);
+  const navTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (navTimerRef.current) {
+        clearTimeout(navTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleGenerate = React.useCallback(async () => {
     if (!draftConfig) {
@@ -70,8 +79,7 @@ function QuizGenerationContent() {
 
       if (!isPreviewMode) {
         setGenerationProgress(100, "Quiz ready! Launching examination session...");
-        // Smoothly auto-navigate into the quiz attempt page
-        setTimeout(() => {
+        navTimerRef.current = setTimeout(() => {
           router.push(`/quiz-attempt?id=${encodeURIComponent(quiz.id)}`);
         }, 800);
       } else {
@@ -109,7 +117,7 @@ function QuizGenerationContent() {
       setGeneratedQuiz(updatedQuiz);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Unknown error";
-      alert("Could not regenerate question: " + msg);
+      setErrorMessage("Could not regenerate question: " + msg);
     } finally {
       setRegeneratingQuestionId(null);
     }
@@ -117,7 +125,7 @@ function QuizGenerationContent() {
 
   const handleDeleteQuestion = (qIndex: number) => {
     if (!generatedQuiz || generatedQuiz.questions.length <= 1) {
-      alert("A quiz must have at least one question.");
+      setErrorMessage("A quiz must have at least one question.");
       return;
     }
     const filtered = generatedQuiz.questions

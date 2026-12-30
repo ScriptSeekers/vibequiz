@@ -38,15 +38,20 @@ function ResultsContent() {
   const quizIdParam = searchParams.get("quizId");
   const attemptIdParam = searchParams.get("attemptId");
 
-  const { quiz, selectedAnswers, timeRemainingSeconds } = useAttemptStore();
+  const { quiz, selectedAnswers, timeRemainingSeconds, elapsedSeconds, startedAt } = useAttemptStore();
   const { generatedQuiz } = useQuizStore();
 
   const [result, setResult] = React.useState<QuizResult | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [filterType, setFilterType] = React.useState<"all" | "correct" | "incorrect" | "unattempted">("all");
   const [expandedQuestions, setExpandedQuestions] = React.useState<Record<string, boolean>>({});
+  const evaluatedKeyRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
+    const runKey = `${quizIdParam || "none"}:${attemptIdParam || "none"}`;
+    if (evaluatedKeyRef.current === runKey) return;
+    evaluatedKeyRef.current = runKey;
+
     async function evaluate() {
       setIsLoading(true);
       try {
@@ -73,7 +78,10 @@ function ResultsContent() {
           }
         }
 
-        const activeQuiz = quiz || generatedQuiz || (quizIdParam ? await quizService.getQuizById(quizIdParam) : null);
+        const activeQuiz =
+          quiz ||
+          generatedQuiz ||
+          (quizIdParam ? await quizService.getQuizById(quizIdParam, true) : null);
 
         if (!activeQuiz) {
           if (allSaved.length > 0) {
@@ -82,9 +90,14 @@ function ResultsContent() {
             setResult(null);
           }
         } else {
-          // Calculate time spent: initial limit - time remaining
-          const initialSecs = activeQuiz.timeLimitMinutes > 0 ? activeQuiz.timeLimitMinutes * 60 : 600;
-          const timeSpent = Math.max(30, initialSecs - timeRemainingSeconds);
+          const timeSpent =
+            elapsedSeconds > 0
+              ? elapsedSeconds
+              : startedAt
+              ? Math.max(1, Math.round((Date.now() - new Date(startedAt).getTime()) / 1000))
+              : activeQuiz.timeLimitMinutes > 0
+              ? Math.max(1, activeQuiz.timeLimitMinutes * 60 - timeRemainingSeconds)
+              : 60;
 
           const evaluated = await resultsService.evaluateQuiz(
             activeQuiz,
@@ -102,7 +115,7 @@ function ResultsContent() {
     }
 
     evaluate();
-  }, [quizIdParam, attemptIdParam]);
+  }, [quizIdParam, attemptIdParam, quiz, generatedQuiz, selectedAnswers, timeRemainingSeconds, elapsedSeconds, startedAt]);
 
   // Trigger celebration confetti on high score
   React.useEffect(() => {
@@ -472,10 +485,14 @@ function ResultsContent() {
                   </CardTitle>
                 </CardHeader>
 
-                {isExpanded && (
+                {isExpanded && (() => {
+                  const isTextQuestion =
+                    q.type === "fill-in-the-blank" || q.type === "short-answer";
+                  const showOptions = !isTextQuestion && q.options && q.options.length > 0;
+                  return (
                   <CardContent className="space-y-4 pt-1 border-t border-slate-100">
                     {/* MCQ Options with marked status */}
-                    {q.options && q.options.length > 0 && (
+                    {showOptions && q.options && (
                       <div className="space-y-2">
                         {q.options.map((opt, optIdx) => {
                           const isCorrectOption = Array.isArray(q.correctAnswer)
@@ -528,12 +545,12 @@ function ResultsContent() {
                     )}
 
                     {/* Non-MCQ Displays (Blanks, Short Answers) */}
-                    {!q.options && (
+                    {!showOptions && (
                       <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
                         <div>
                           <span className="font-bold text-slate-700">Correct Answer: </span>
                           <span className="font-mono text-emerald-700 font-semibold">
-                            {String(q.correctAnswer)}
+                            {String(q.correctAnswer ?? "")}
                           </span>
                         </div>
                         <div>
@@ -554,7 +571,8 @@ function ResultsContent() {
                       <p className="leading-relaxed text-slate-700">{item.explanation}</p>
                     </div>
                   </CardContent>
-                )}
+                  );
+                })()}
               </Card>
             );
           })}

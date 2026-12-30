@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import re
 import secrets
 import time
 from datetime import datetime, timezone
@@ -9,6 +10,26 @@ from app.config import settings
 from app.database import get_db
 
 _PBKDF2_ITERATIONS = 120_000
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def validate_email(email: str) -> str:
+    normalized = (email or "").strip().lower()
+    if not _EMAIL_RE.match(normalized):
+        raise ValueError("Please provide a valid email address.")
+    return normalized
+
+
+def validate_password_strength(password: str) -> None:
+    if (
+        not password
+        or len(password) < 8
+        or not re.search(r"[A-Z]", password)
+        or not re.search(r"[0-9]", password)
+    ):
+        raise ValueError(
+            "Password must be at least 8 characters and include an uppercase letter and a number."
+        )
 
 
 def _now_iso() -> str:
@@ -68,11 +89,18 @@ def _create_session(conn: Any, user_id: str) -> str:
     return token
 
 
-def register_user(full_name: str, email: str, password: str) -> Tuple[Dict[str, Any], str]:
-    normalized = email.strip().lower()
+def register_user(
+    full_name: str, email: str, password: str, auto_verify: bool = False
+) -> Tuple[Dict[str, Any], Optional[str]]:
+    normalized = validate_email(email)
+    validate_password_strength(password)
+    if len((full_name or "").strip()) < 2:
+        raise ValueError("Full name must be at least 2 characters.")
+
     user_id = f"usr_{secrets.token_hex(8)}"
     now = _now_iso()
     pw_hash = hash_password(password)
+    verified_flag = 1 if auto_verify else 0
 
     with get_db() as conn:
         existing = conn.execute("SELECT id FROM users WHERE email = ?", (normalized,)).fetchone()
@@ -84,23 +112,51 @@ def register_user(full_name: str, email: str, password: str) -> Tuple[Dict[str, 
             INSERT INTO users (
                 id, email, password_hash, full_name, role, education_level,
                 preferred_language, bio, avatar_url, email_verified, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, 'student', 'undergraduate', 'english', '', NULL, 0, ?, ?)
+            ) VALUES (?, ?, ?, ?, 'student', 'undergraduate', 'english', '', NULL, ?, ?, ?)
             """,
-            (user_id, normalized, pw_hash, full_name.strip(), now, now),
+            (user_id, normalized, pw_hash, full_name.strip(), verified_flag, now, now),
         )
-        token = _create_session(conn, user_id)
+        token = _create_session(conn, user_id) if auto_verify else None
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         return _row_to_user(row), token
 
 
 def authenticate_user(email: str, password: str) -> Tuple[Dict[str, Any], str]:
-    normalized = email.strip().lower()
+    normalized = (email or "").strip().lower()
     with get_db() as conn:
         row = conn.execute("SELECT * FROM users WHERE email = ?", (normalized,)).fetchone()
         if not row or not verify_password(password, row["password_hash"]):
             raise ValueError("Invalid email or password.")
+        if settings.is_smtp_configured and not bool(row["email_verified"]):
+            raise PermissionError(
+                "Email not verified. Please check your inbox and verify your account before signing in."
+            )
         token = _create_session(conn, row["id"])
         return _row_to_user(row), token
+
+
+def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
+    normalized = (email or "").strip().lower()
+    if not normalized:
+        return None
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM users WHERE email = ?", (normalized,)).fetchone()
+        return _row_to_user(row) if row else None
+
+
+def issue_session_for_email(email: str) -> Tuple[Dict[str, Any], str]:
+    normalized = (email or "").strip().lower()
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM users WHERE email = ?", (normalized,)).fetchone()
+        if not row:
+            raise ValueError("Account not found.")
+        conn.execute(
+            "UPDATE users SET email_verified = 1, updated_at = ? WHERE id = ?",
+            (_now_iso(), row["id"]),
+        )
+        token = _create_session(conn, row["id"])
+        updated = conn.execute("SELECT * FROM users WHERE id = ?", (row["id"],)).fetchone()
+        return _row_to_user(updated), token
 
 
 def get_user_by_token(token: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -171,6 +227,7 @@ def update_user_profile(
 
 def change_password_for_email(email: str, new_password: str) -> None:
     normalized = email.strip().lower()
+    validate_password_strength(new_password)
     pw_hash = hash_password(new_password)
     with get_db() as conn:
         row = conn.execute("SELECT id FROM users WHERE email = ?", (normalized,)).fetchone()
@@ -184,6 +241,7 @@ def change_password_for_email(email: str, new_password: str) -> None:
 
 
 def change_password_for_user(user_id: str, current_password: str, new_password: str) -> None:
+    validate_password_strength(new_password)
     with get_db() as conn:
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         if not row or not verify_password(current_password, row["password_hash"]):

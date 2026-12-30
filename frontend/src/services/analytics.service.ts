@@ -1,5 +1,58 @@
 import { resultsService } from "@/services/results.service";
 import { PerformanceTrendPoint, SubjectPerformancePoint } from "@/mocks/quizzes";
+import { QuizResult } from "@/types/result";
+
+function toLocalDateKey(input: Date | string): string {
+  const d = typeof input === "string" ? new Date(input) : input;
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function computeStudyStreak(results: QuizResult[]): number {
+  if (!results || results.length === 0) return 0;
+  const uniqueDates = new Set(results.map((r) => toLocalDateKey(r.completedAt)));
+  const today = new Date();
+  const todayKey = toLocalDateKey(today);
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const yesterdayKey = toLocalDateKey(yesterday);
+
+  let cursor: Date;
+  if (uniqueDates.has(todayKey)) {
+    cursor = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  } else if (uniqueDates.has(yesterdayKey)) {
+    cursor = yesterday;
+  } else {
+    return 0;
+  }
+
+  let streak = 0;
+  while (uniqueDates.has(toLocalDateKey(cursor))) {
+    streak += 1;
+    cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - 1);
+  }
+  return streak;
+}
+
+export function computeRollingScoreTrend(
+  results: QuizResult[],
+  limit = 10
+): PerformanceTrendPoint[] {
+  if (!results || results.length === 0) return [];
+  const chronological = [...results].reverse().slice(-limit);
+  let runningSum = 0;
+  return chronological.map((r, idx) => {
+    const score = Math.round(r.scorePercentage || 0);
+    runningSum += score;
+    const d = new Date(r.completedAt);
+    return {
+      date: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+      score,
+      platformAvg: Math.round(runningSum / (idx + 1)),
+    };
+  });
+}
 
 export interface DifficultyBreakdownPoint {
   difficulty: "Easy" | "Medium" | "Hard";
@@ -65,43 +118,11 @@ class DynamicAnalyticsService implements IAnalyticsService {
     );
     const completionRate = 100;
 
-    // Calculate streak from unique attempt dates
-    const attemptDates = Array.from(
-      new Set(
-        results.map((r) => new Date(r.completedAt).toISOString().split("T")[0])
-      )
-    ).sort().reverse();
+    // Calculate consecutive calendar-day streak in local timezone
+    const streak = computeStudyStreak(results);
 
-    let streak = 0;
-    const today = new Date().toISOString().split("T")[0];
-    const yesterday = new Date(Date.now() - 86400000).toISOString().split("T")[0];
-
-    // If attempted today or yesterday, count streak
-    if (attemptDates.length > 0 && (attemptDates[0] === today || attemptDates[0] === yesterday)) {
-      let cur = new Date(attemptDates[0]);
-      for (const dateStr of attemptDates) {
-        const d = new Date(dateStr);
-        const diffDays = Math.round((cur.getTime() - d.getTime()) / 86400000);
-        if (diffDays <= 1) {
-          streak += 1;
-          cur = d;
-        } else {
-          break;
-        }
-      }
-    }
-
-    // Chronological score trend (last 10 attempts)
-    const chronological = [...results].reverse();
-    const scoreTrend: PerformanceTrendPoint[] = chronological.slice(-10).map((r) => {
-      const d = new Date(r.completedAt);
-      const label = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-      return {
-        date: label,
-        score: Math.round(r.scorePercentage),
-        platformAvg: 75,
-      };
-    });
+    // Chronological score trend (last 10 attempts) with rolling baseline
+    const scoreTrend: PerformanceTrendPoint[] = computeRollingScoreTrend(results, 10);
 
     // Subject performance breakdown
     const subjMap: Record<string, { totalScore: number; count: number }> = {};
@@ -154,23 +175,36 @@ class DynamicAnalyticsService implements IAnalyticsService {
     const strongTopics = allTopics.filter((t) => t.status === "strong").slice(0, 5);
     const weakTopics = allTopics.filter((t) => t.status === "weak").slice(0, 5);
 
-    const difficultyBreakdown: DifficultyBreakdownPoint[] = [
-      {
-        difficulty: "Easy",
-        accuracy: averageScore >= 70 ? Math.min(100, averageScore + 10) : averageScore,
-        attemptedCount: Math.round(questionsAttempted * 0.4),
-      },
-      {
-        difficulty: "Medium",
-        accuracy: averageScore,
-        attemptedCount: Math.round(questionsAttempted * 0.4),
-      },
-      {
-        difficulty: "Hard",
-        accuracy: Math.max(0, averageScore - 15),
-        attemptedCount: Math.round(questionsAttempted * 0.2),
-      },
-    ];
+    const diffBuckets: Record<"easy" | "medium" | "hard", { correct: number; total: number }> = {
+      easy: { correct: 0, total: 0 },
+      medium: { correct: 0, total: 0 },
+      hard: { correct: 0, total: 0 },
+    };
+
+    for (const r of results) {
+      for (const qr of r.questionResults || []) {
+        const rawDiff = (qr.question?.difficulty || "medium").toLowerCase();
+        const key: "easy" | "medium" | "hard" =
+          rawDiff === "easy" ? "easy" : rawDiff === "hard" ? "hard" : "medium";
+        diffBuckets[key].total += 1;
+        if (qr.isCorrect) diffBuckets[key].correct += 1;
+      }
+    }
+
+    const difficultyBreakdown: DifficultyBreakdownPoint[] = (
+      [
+        { label: "Easy", key: "easy" },
+        { label: "Medium", key: "medium" },
+        { label: "Hard", key: "hard" },
+      ] as const
+    ).map(({ label, key }) => {
+      const bucket = diffBuckets[key];
+      return {
+        difficulty: label,
+        accuracy: bucket.total > 0 ? Math.round((bucket.correct / bucket.total) * 100) : 0,
+        attemptedCount: bucket.total,
+      };
+    });
 
     return {
       averageScore,

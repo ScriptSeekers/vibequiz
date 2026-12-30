@@ -1,4 +1,4 @@
-from typing import List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 from pydantic import BaseModel, Field
 
 
@@ -80,3 +80,11 @@ class PdfParseResponse(BaseModel):
     extractedTopics: List[str]
     extractedText: str
     message: str
+
+
+class EvaluateQuizRequest(BaseModel):
+    quizId: str = Field(..., min_length=1)
+    userAnswers: Dict[str, Any] = Field(default_factory=dict)
+    timeSpentSeconds: int = Field(default=30, ge=0)
+    attemptId: Optional[str] = None
+    quizSnapshot: Optional[Dict[str, Any]] = None

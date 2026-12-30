@@ -33,6 +33,34 @@ def get_db() -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def _migrate_verification_codes(conn: sqlite3.Connection) -> None:
+    """Ensure verification_codes supports composite (email, purpose) key, attempt tracking, and cooldown."""
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(verification_codes)").fetchall()}
+    if not cols:
+        return
+    if "attempts" not in cols or "last_sent_at" not in cols:
+        conn.executescript(
+            """
+            DROP TABLE IF EXISTS verification_codes_old;
+            ALTER TABLE verification_codes RENAME TO verification_codes_old;
+            CREATE TABLE verification_codes (
+                email TEXT NOT NULL,
+                purpose TEXT NOT NULL DEFAULT 'verify_email',
+                code TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_sent_at REAL NOT NULL DEFAULT 0,
+                expires_at REAL NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (email, purpose)
+            );
+            INSERT OR IGNORE INTO verification_codes (email, purpose, code, attempts, last_sent_at, expires_at, created_at)
+            SELECT email, COALESCE(purpose, 'verify_email'), code, 0, 0, expires_at, created_at
+            FROM verification_codes_old;
+            DROP TABLE verification_codes_old;
+            """
+        )
+
+
 def init_db() -> None:
     """Create all SQLite tables and indexes idempotently."""
     with get_db() as conn:
@@ -62,11 +90,14 @@ def init_db() -> None:
             );
 
             CREATE TABLE IF NOT EXISTS verification_codes (
-                email TEXT PRIMARY KEY,
-                code TEXT NOT NULL,
+                email TEXT NOT NULL,
                 purpose TEXT NOT NULL DEFAULT 'verify_email',
+                code TEXT NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0,
+                last_sent_at REAL NOT NULL DEFAULT 0,
                 expires_at REAL NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (email, purpose)
             );
 
             CREATE TABLE IF NOT EXISTS quizzes (
@@ -121,3 +152,4 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_results_user_completed ON quiz_results (user_id, completed_at DESC);
             """
         )
+        _migrate_verification_codes(conn)
