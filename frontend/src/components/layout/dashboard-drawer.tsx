@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { X, Sparkles, LogOut, ChevronRight } from "lucide-react";
+import { X, Sparkles, LogOut, LogIn, UserPlus, ChevronRight } from "lucide-react";
 import { DASHBOARD_NAV_ITEMS } from "./dashboard-sidebar";
 import { useAuthStore } from "@/features/auth/auth-store";
 import { cn } from "@/lib/utils";
@@ -16,7 +16,7 @@ interface DashboardDrawerProps {
 export function DashboardDrawer({ isOpen, onClose }: DashboardDrawerProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, logout } = useAuthStore();
+  const { user, isAuthenticated, logout } = useAuthStore();
 
   const handleLogout = async () => {
     onClose();
@@ -24,8 +24,8 @@ export function DashboardDrawer({ isOpen, onClose }: DashboardDrawerProps) {
     router.push("/login");
   };
 
-  const displayName = user?.fullName || (user?.email ? user.email.split("@")[0] : "Learner");
-  const displayEmail = user?.email || "Student Account";
+  const displayName = user?.fullName || user?.email?.split("@")[0] || "";
+  const displayEmail = user?.email || "";
 
   if (!isOpen) return null;
 
@@ -83,26 +83,49 @@ export function DashboardDrawer({ isOpen, onClose }: DashboardDrawerProps) {
           })}
         </div>
 
-        {/* User Profile & Logout */}
+        {/* User Profile & Auth */}
         <div className="pt-4 border-t border-slate-100 space-y-3">
-          <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50">
-            <div className="h-9 w-9 rounded-full bg-primary-purple text-white font-bold text-xs flex items-center justify-center shrink-0">
-              {displayName.charAt(0)}
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-bold text-slate-900 truncate">{displayName}</p>
-              <p className="text-[11px] text-slate-500 truncate">{displayEmail}</p>
-            </div>
-          </div>
+          {isAuthenticated && user ? (
+            <>
+              <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50">
+                <div className="h-9 w-9 rounded-full bg-primary-purple text-white font-bold text-xs flex items-center justify-center shrink-0">
+                  {(displayName || displayEmail || "U").charAt(0).toUpperCase()}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-bold text-slate-900 truncate">{displayName}</p>
+                  <p className="text-[11px] text-slate-500 truncate">{displayEmail}</p>
+                </div>
+              </div>
 
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold text-red-600 bg-red-50 hover:bg-red-100 min-h-[44px] transition-colors"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Sign Out</span>
-          </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold text-red-600 bg-red-50 hover:bg-red-100 min-h-[44px] transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Sign Out</span>
+              </button>
+            </>
+          ) : (
+            <div className="space-y-2">
+              <Link
+                href="/login"
+                onClick={onClose}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold text-white bg-primary-purple hover:bg-primary-purple/90 min-h-[44px] transition-colors"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>Sign In</span>
+              </Link>
+              <Link
+                href="/signup"
+                onClick={onClose}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 min-h-[44px] transition-colors"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Create Account</span>
+              </Link>
+            </div>
+          )}
         </div>
       </div>
     </div>

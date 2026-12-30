@@ -13,8 +13,8 @@ import {
   User,
   Settings,
   LogOut,
-  ChevronRight,
-  ShieldAlert,
+  LogIn,
+  UserPlus,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/features/auth/auth-store";
@@ -33,15 +33,15 @@ export const DASHBOARD_NAV_ITEMS = [
 export function DashboardSidebar() {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, logout } = useAuthStore();
+  const { user, isAuthenticated, logout } = useAuthStore();
 
   const handleLogout = async () => {
     await logout();
     router.push("/login");
   };
 
-  const displayName = user?.fullName || (user?.email ? user.email.split("@")[0] : "Learner");
-  const displayEmail = user?.email || "Student Account";
+  const displayName = user?.fullName || user?.email?.split("@")[0] || "";
+  const displayEmail = user?.email || "";
 
   return (
     <aside className="hidden lg:flex w-64 flex-col fixed inset-y-0 left-0 z-30 bg-white border-r border-slate-200/90 select-none">
@@ -122,26 +122,47 @@ export function DashboardSidebar() {
         })}
       </div>
 
-      {/* Bottom User Profile Section */}
-      <div className="p-4 border-t border-slate-100 space-y-3">
-        <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50 border border-slate-100">
-          <div className="h-9 w-9 rounded-full bg-gradient-to-tr from-primary-purple to-vibe-blue flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-xs">
-            {displayName.charAt(0)}
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-xs font-bold text-slate-900 truncate">{displayName}</p>
-            <p className="text-[11px] text-slate-500 truncate">{displayEmail}</p>
-          </div>
-        </div>
+      {/* Bottom User Profile / Auth Section */}
+      <div className="p-4 border-t border-slate-100 space-y-2.5">
+        {isAuthenticated && user ? (
+          <>
+            <div className="flex items-center gap-3 p-2 rounded-xl bg-slate-50 border border-slate-100">
+              <div className="h-9 w-9 rounded-full bg-gradient-to-tr from-primary-purple to-vibe-blue flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-xs">
+                {(displayName || displayEmail || "U").charAt(0).toUpperCase()}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-bold text-slate-900 truncate">{displayName}</p>
+                <p className="text-[11px] text-slate-500 truncate">{displayEmail}</p>
+              </div>
+            </div>
 
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-red-600 hover:bg-red-50 transition-colors"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>Sign Out</span>
-        </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:text-red-600 hover:bg-red-50 transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sign Out</span>
+            </button>
+          </>
+        ) : (
+          <div className="space-y-2">
+            <Link
+              href="/login"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold bg-primary-purple text-white hover:bg-primary-purple/90 transition-colors shadow-xs"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>Sign In</span>
+            </Link>
+            <Link
+              href="/signup"
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200/80 transition-colors"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Create Account</span>
+            </Link>
+          </div>
+        )}
       </div>
     </aside>
   );

@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useAuthStore } from "@/features/auth/auth-store";
 import { getApiUrl, getAuthHeaders, isExternalBackendConfigured } from "@/lib/api";
-import { User, Mail, GraduationCap, Globe, CheckCircle2, Shield, Camera } from "lucide-react";
+import { User, CheckCircle2, LogIn, UserPlus } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,8 +12,41 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
 export default function ProfilePage() {
-  const { user, checkAuth } = useAuthStore();
-  const profileKey = `${user?.id || "anon"}_${user?.fullName || ""}_${user?.educationLevel || ""}_${user?.preferredLanguage || ""}_${user?.bio || ""}`;
+  const { user, isAuthenticated, checkAuth } = useAuthStore();
+
+  if (!isAuthenticated || !user) {
+    return (
+      <div className="p-8 sm:p-12 text-center rounded-3xl bg-white border border-slate-200/80 shadow-xs space-y-5 max-w-xl mx-auto my-8">
+        <div className="w-14 h-14 rounded-2xl bg-primary-purple-light text-primary-purple flex items-center justify-center mx-auto">
+          <User className="w-7 h-7" />
+        </div>
+        <div className="space-y-2">
+          <h2 className="font-heading font-extrabold text-slate-900 text-xl sm:text-2xl">
+            Sign In to Manage Your Profile
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
+            Create an account or sign in to customize your academic tier, preferred language, and study goals.
+          </p>
+        </div>
+        <div className="pt-1 flex flex-col sm:flex-row items-center justify-center gap-3">
+          <Link href="/login" className="w-full sm:w-auto">
+            <Button variant="default" size="default" className="w-full sm:w-auto font-bold min-h-[44px]">
+              <LogIn className="w-4 h-4 mr-1.5" />
+              Sign In
+            </Button>
+          </Link>
+          <Link href="/signup" className="w-full sm:w-auto">
+            <Button variant="outline" size="default" className="w-full sm:w-auto min-h-[44px]">
+              <UserPlus className="w-4 h-4 mr-1.5" />
+              Create Account
+            </Button>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const profileKey = `${user.id}_${user.fullName || ""}_${user.educationLevel || ""}_${user.preferredLanguage || ""}_${user.bio || ""}`;
 
   return <ProfileForm key={profileKey} user={user} checkAuth={checkAuth} />;
 }
@@ -21,13 +55,13 @@ function ProfileForm({
   user,
   checkAuth,
 }: {
-  user: ReturnType<typeof useAuthStore.getState>["user"];
+  user: NonNullable<ReturnType<typeof useAuthStore.getState>["user"]>;
   checkAuth: () => Promise<unknown>;
 }) {
   const [fullName, setFullName] = React.useState(
-    user?.fullName || (user?.email ? user.email.split("@")[0] : "Learner")
+    user.fullName || user.email.split("@")[0] || ""
   );
-  const email = user?.email || "";
+  const email = user.email;
   const [educationLevel, setEducationLevel] = React.useState(user?.educationLevel || "undergraduate");
   const [preferredLanguage, setPreferredLanguage] = React.useState(user?.preferredLanguage || "english");
   const [bio, setBio] = React.useState(user?.bio || "");
@@ -101,11 +135,11 @@ function ProfileForm({
 
               <div className="space-y-1">
                 <h3 className="font-heading font-bold text-slate-900 text-lg">
-                  {fullName || "Student Learner"}
+                  {fullName || email}
                 </h3>
-                <p className="text-xs text-slate-500">{email || "No email registered"}</p>
-                <Badge variant="blue" size="sm">
-                  Active Student
+                <p className="text-xs text-slate-500">{email}</p>
+                <Badge variant="blue" size="sm" className="capitalize">
+                  {user.role || "Member"}
                 </Badge>
               </div>
             </div>

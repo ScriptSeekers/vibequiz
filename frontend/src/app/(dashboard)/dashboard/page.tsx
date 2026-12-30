@@ -56,8 +56,8 @@ export default function DashboardPage() {
 
   const userName =
     user?.fullName ||
-    (user?.email ? user.email.split("@")[0] : null) ||
-    "Learner";
+    (user?.email ? user.email.split("@")[0] : "") ||
+    "";
 
   React.useEffect(() => {
     async function loadDashboardData() {
@@ -188,7 +188,11 @@ export default function DashboardPage() {
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-extrabold font-heading text-slate-900 tracking-tight">
-              {hasAttempts ? `Welcome back, ${userName}!` : `Welcome to VibeQuiz, ${userName}!`}
+              {userName
+                ? hasAttempts
+                  ? `Welcome back, ${userName}!`
+                  : `Welcome to VibeQuiz, ${userName}!`
+                : "Welcome to VibeQuiz!"}
             </h1>
             <span className="hidden sm:inline-block">👋</span>
           </div>
