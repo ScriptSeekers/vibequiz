@@ -13,9 +13,9 @@ services:
       - key: ENVIRONMENT
         value: production
       - key: FRONTEND_URL
-        value: https://vibequiz-sooty.vercel.app
+        value: https://vibequiz-smoky.vercel.app
       - key: CORS_ORIGINS
-        value: https://vibequiz-sooty.vercel.app,http://localhost:3000
+        value: https://vibequiz-smoky.vercel.app,http://localhost:3000
       - key: SQLITE_DB_PATH
         value: data/vibequiz.db
       - key: SESSION_TTL_DAYS

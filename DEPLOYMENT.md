@@ -22,8 +22,8 @@ This project uses a **SQLite** database embedded inside the FastAPI backend—no
 | --- | --- |
 | `PYTHON_VERSION` | `3.11.11` |
 | `ENVIRONMENT` | `production` |
-| `FRONTEND_URL` | `https://vibequiz-sooty.vercel.app` |
-| `CORS_ORIGINS` | `https://vibequiz-sooty.vercel.app,http://localhost:3000` |
+| `FRONTEND_URL` | `https://vibequiz-smoky.vercel.app` |
+| `CORS_ORIGINS` | `https://vibequiz-smoky.vercel.app,http://localhost:3000` |
 | `SQLITE_DB_PATH` | `data/vibequiz.db` *(or `/var/data/vibequiz.db` with a Render Disk)* |
 | `SESSION_TTL_DAYS` | `30` |
 | `GEMINI_API_KEY` | Same as `backend/.env` |
@@ -50,7 +50,7 @@ This project uses a **SQLite** database embedded inside the FastAPI backend—no
 
 | Key | Value |
 | --- | --- |
-| `NEXT_PUBLIC_APP_URL` | `https://vibequiz-sooty.vercel.app` (or your Vercel domain) |
+| `NEXT_PUBLIC_APP_URL` | `https://vibequiz-smoky.vercel.app` (or your Vercel domain) |
 | `NEXT_PUBLIC_API_URL` | `https://<your-render-backend-url>` *(no trailing slash)* |
 
 > No Supabase keys, Gemini keys, or SMTP passwords are needed on Vercel when using the Render FastAPI + SQLite backend!
