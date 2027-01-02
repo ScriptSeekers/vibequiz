@@ -41,6 +41,36 @@ interface StoredMockAccount {
   user: UserProfile;
   salt: string;
   passwordDigest: string;
+  verified?: boolean;
+}
+
+export function completeMockVerification(email: string): UserProfile | null {
+  if (typeof window === "undefined") return null;
+  const emailKey = email.trim().toLowerCase();
+  if (!emailKey) return null;
+  try {
+    const raw = localStorage.getItem(MOCK_USERS_KEY);
+    const accounts: Record<string, StoredMockAccount> = raw ? JSON.parse(raw) : {};
+    const account = accounts[emailKey];
+    if (!account) return null;
+    account.verified = true;
+    accounts[emailKey] = account;
+    localStorage.setItem(MOCK_USERS_KEY, JSON.stringify(accounts));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        user: account.user,
+        token: `mock_jwt_token_${Date.now()}`,
+        isAuthenticated: true,
+        isMock: true,
+      })
+    );
+    sessionStorage.removeItem("vibe_quiz_pending_verify_email");
+    sessionStorage.removeItem("vibe_quiz_verify_token");
+    return account.user;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -112,6 +142,10 @@ class MockAuthService implements IAuthService {
       throw new Error("Invalid email or password. Please try again.");
     }
 
+    if (account.verified === false) {
+      throw new Error("Email not verified. Please check your inbox and verify your account before signing in.");
+    }
+
     const session: AuthSession = {
       user: account.user,
       token: `mock_jwt_token_${Date.now()}`,
@@ -124,36 +158,49 @@ class MockAuthService implements IAuthService {
   }
 
   async signUp(data: SignupInput): Promise<{ user: UserProfile; token: string | null; requiresVerification: boolean }> {
-    await new Promise((resolve) => setTimeout(resolve, 400));
-
     const emailKey = data.email.trim().toLowerCase();
     const accounts = this.getMockAccounts();
-    if (accounts[emailKey]) {
+    if (accounts[emailKey] && accounts[emailKey].verified !== false) {
       throw new Error("An account with this email already exists.");
+    }
+
+    const mailRes = await fetch("/api/auth/send-verification", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: emailKey, fullName: data.fullName.trim() }),
+    });
+    const mailPayload = await mailRes.json().catch(() => ({}));
+    if (!mailRes.ok || !mailPayload.verificationToken) {
+      throw new Error(
+        mailPayload.error || "Could not send verification OTP email. Please verify your email address and try again."
+      );
     }
 
     const user: UserProfile = {
       ...MOCK_USER,
-      id: `usr_${Date.now()}`,
+      id: accounts[emailKey]?.user.id || `usr_${Date.now()}`,
       fullName: data.fullName.trim(),
       email: emailKey,
-      createdAt: new Date().toISOString(),
+      createdAt: accounts[emailKey]?.user.createdAt || new Date().toISOString(),
     };
 
     const salt = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
     const passwordDigest = await digestPassword(data.password, salt);
-    accounts[emailKey] = { user, salt, passwordDigest };
+    accounts[emailKey] = { user, salt, passwordDigest, verified: false };
     this.saveMockAccounts(accounts);
 
-    const session: AuthSession = {
-      user,
-      token: `mock_jwt_token_${Date.now()}`,
-      isAuthenticated: true,
-      isMock: true,
-    };
+    if (typeof window !== "undefined") {
+      try {
+        sessionStorage.setItem("vibe_quiz_pending_verify_email", emailKey);
+        sessionStorage.setItem("vibe_quiz_verify_token", mailPayload.verificationToken);
+      } catch {
+        // ignore storage errors
+      }
+    }
 
-    this.saveSession(session);
-    return { user, token: session.token!, requiresVerification: false };
+    // Do not issue an active session until the user completes 6-digit OTP verification
+    this.clearSession();
+    return { user, token: null, requiresVerification: true };
   }
 
   async signOut(): Promise<void> {

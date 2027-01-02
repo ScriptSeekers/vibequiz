@@ -1,9 +1,22 @@
+import crypto from "crypto";
 import nodemailer from "nodemailer";
 
 const smtpUser = process.env.SMTP_USER || "";
 const smtpPass = process.env.SMTP_PASSWORD || "";
 const smtpHost = process.env.SMTP_HOST || "smtp.gmail.com";
 const smtpPort = Number(process.env.SMTP_PORT) || 587;
+const OTP_SECRET =
+  process.env.OTP_SIGNING_SECRET ||
+  process.env.SMTP_PASSWORD ||
+  process.env.GEMINI_API_KEY ||
+  "vibequiz-local-otp-secret";
+
+function signOtpPayload(email: string, expiresAt: number, nonce: string, code: string): string {
+  return crypto
+    .createHmac("sha256", OTP_SECRET)
+    .update(`${email.trim().toLowerCase()}|${expiresAt}|${nonce}|${code.trim()}`)
+    .digest("hex");
+}
 
 function escapeHtml(raw: string): string {
   return raw
@@ -31,10 +44,17 @@ export const emailService = {
   /**
    * Generates a 6-digit numeric verification code and sends it via Gmail SMTP
    */
-  async sendVerificationEmail(toEmail: string, userName?: string): Promise<{ success: boolean; message: string }> {
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+  async sendVerificationEmail(
+    toEmail: string,
+    userName?: string
+  ): Promise<{ success: boolean; message: string; verificationToken?: string }> {
+    const normalizedEmail = toEmail.trim().toLowerCase();
+    const code = crypto.randomInt(100000, 1000000).toString();
     const expiresAt = Date.now() + 15 * 60 * 1000; // 15 mins expiry
-    verificationCodes[toEmail.toLowerCase()] = { code, expiresAt };
+    const nonce = crypto.randomBytes(12).toString("hex");
+    const sig = signOtpPayload(normalizedEmail, expiresAt, nonce, code);
+    const verificationToken = `${expiresAt}.${nonce}.${sig}`;
+    verificationCodes[normalizedEmail] = { code, expiresAt };
 
     const htmlContent = `
       <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 580px; margin: 0 auto; background: #ffffff; border-radius: 20px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 10px 25px rgba(0,0,0,0.05);">
@@ -72,28 +92,54 @@ export const emailService = {
         html: htmlContent,
       });
 
-      return { success: true, message: "Verification code sent to " + toEmail };
+      return {
+        success: true,
+        message: "Verification code sent to " + normalizedEmail,
+        verificationToken,
+      };
     } catch (err: unknown) {
       console.error("Failed to send verification email:", err);
       const msg = err instanceof Error ? err.message : "Failed to send email";
-      // Fallback: keep code in memory so dev test can still verify if network blocks
       return { success: false, message: msg };
     }
   },
 
   /**
-   * Verifies the 6-digit code for a given email
+   * Verifies the 6-digit code via stateless HMAC token (preferred on serverless) or memory store
    */
-  verifyCode(email: string, code: string): boolean {
-    const entry = verificationCodes[email.toLowerCase()];
-    if (!entry) return false;
-    if (Date.now() > entry.expiresAt) {
-      delete verificationCodes[email.toLowerCase()];
+  verifyCode(email: string, code: string, verificationToken?: string): boolean {
+    const normalizedEmail = email.trim().toLowerCase();
+    const submittedCode = code.trim();
+    if (!normalizedEmail || !/^\d{6}$/.test(submittedCode)) {
       return false;
     }
-    const isValid = entry.code.trim() === code.trim();
+
+    if (verificationToken && typeof verificationToken === "string") {
+      const parts = verificationToken.split(".");
+      if (parts.length === 3) {
+        const [expRaw, nonce, providedHex] = parts;
+        const expiresAt = Number(expRaw);
+        if (Number.isFinite(expiresAt) && Date.now() <= expiresAt && nonce && /^[0-9a-f]{64}$/i.test(providedHex)) {
+          const expectedHex = signOtpPayload(normalizedEmail, expiresAt, nonce, submittedCode);
+          const a = Buffer.from(providedHex, "hex");
+          const b = Buffer.from(expectedHex, "hex");
+          if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+            delete verificationCodes[normalizedEmail];
+            return true;
+          }
+        }
+      }
+    }
+
+    const entry = verificationCodes[normalizedEmail];
+    if (!entry) return false;
+    if (Date.now() > entry.expiresAt) {
+      delete verificationCodes[normalizedEmail];
+      return false;
+    }
+    const isValid = entry.code.trim() === submittedCode;
     if (isValid) {
-      delete verificationCodes[email.toLowerCase()];
+      delete verificationCodes[normalizedEmail];
     }
     return isValid;
   },

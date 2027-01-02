@@ -7,8 +7,9 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { MailCheck, RefreshCw, CheckCircle2, AlertCircle, ArrowRight } from "lucide-react";
 import { verifyEmailSchema, VerifyEmailInput } from "@/lib/validations/auth";
-import { getApiUrl } from "@/lib/api";
+import { getApiUrl, isExternalBackendConfigured } from "@/lib/api";
 import { useAuthStore } from "@/features/auth/auth-store";
+import { completeMockVerification } from "@/services/auth.service";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -64,10 +65,19 @@ function VerifyEmailForm() {
     setErrorMessage(null);
     setInfoMessage(null);
     try {
+      let verificationToken: string | undefined;
+      if (typeof window !== "undefined") {
+        try {
+          verificationToken = sessionStorage.getItem("vibe_quiz_verify_token") || undefined;
+        } catch {
+          // ignore
+        }
+      }
+
       const verifyRes = await fetch(getApiUrl("/api/auth/verify-code"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: resolvedEmail, code: data.code }),
+        body: JSON.stringify({ email: resolvedEmail, code: data.code, verificationToken }),
       });
 
       const payload = await verifyRes.json().catch(() => ({}));
@@ -84,9 +94,12 @@ function VerifyEmailForm() {
               })
             );
             sessionStorage.removeItem("vibe_quiz_pending_verify_email");
+            sessionStorage.removeItem("vibe_quiz_verify_token");
           } catch {
             // ignore storage failure
           }
+        } else if (!isExternalBackendConfigured()) {
+          completeMockVerification(resolvedEmail);
         }
         await checkAuth();
         setSuccessMessage("Your email has been successfully verified! You can now access your dashboard.");
@@ -115,10 +128,17 @@ function VerifyEmailForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: resolvedEmail }),
       });
+      const payload = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const payload = await res.json().catch(() => ({}));
         setErrorMessage(payload.detail || payload.error || "Could not resend verification email.");
         return;
+      }
+      if (payload.verificationToken && typeof window !== "undefined") {
+        try {
+          sessionStorage.setItem("vibe_quiz_verify_token", payload.verificationToken);
+        } catch {
+          // ignore
+        }
       }
       setInfoMessage(`A new verification code has been dispatched to ${resolvedEmail}.`);
     } catch {

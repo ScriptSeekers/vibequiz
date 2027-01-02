@@ -3,13 +3,13 @@ import { emailService } from "@/services/email.service";
 
 export async function POST(req: Request) {
   try {
-    const { email, code } = await req.json();
+    const { email, code, verificationToken } = await req.json();
 
     if (!email || !code) {
       return NextResponse.json({ error: "Email and code are required" }, { status: 400 });
     }
 
-    const isValid = emailService.verifyCode(email, code);
+    const isValid = emailService.verifyCode(email, code, verificationToken);
 
     if (isValid) {
       return NextResponse.json({ success: true, message: "Email successfully verified" });

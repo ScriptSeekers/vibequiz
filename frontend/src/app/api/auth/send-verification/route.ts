@@ -12,7 +12,11 @@ export async function POST(req: Request) {
     const result = await emailService.sendVerificationEmail(email, fullName);
 
     if (result.success) {
-      return NextResponse.json({ success: true, message: result.message });
+      return NextResponse.json({
+        success: true,
+        message: result.message,
+        verificationToken: result.verificationToken,
+      });
     } else {
       return NextResponse.json({ error: result.message }, { status: 500 });
     }
