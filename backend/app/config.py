@@ -41,7 +41,7 @@ class Settings:
 
     # Environment & CORS
     ENVIRONMENT: str = os.getenv("ENVIRONMENT", "production")
-    FRONTEND_URL: str = os.getenv("FRONTEND_URL", os.getenv("NEXT_PUBLIC_APP_URL", "https://vibequiz-sooty.vercel.app"))
+    FRONTEND_URL: str = os.getenv("FRONTEND_URL", os.getenv("NEXT_PUBLIC_APP_URL", "https://vibequiz-smoky.vercel.app"))
     CORS_ORIGINS: List[str] = _parse_origins(
         f"{os.getenv('CORS_ORIGINS', '')},{os.getenv('FRONTEND_URL', '')},{os.getenv('NEXT_PUBLIC_APP_URL', '')}"
     )

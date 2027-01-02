@@ -1,11 +1,16 @@
+import hashlib
+import hmac
 import html
 import secrets
 import smtplib
+import socket
 import time
 from datetime import datetime, timezone
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from typing import Optional, Tuple
+
+import httpx
 
 from app.config import settings
 from app.database import get_db
@@ -93,6 +98,35 @@ def verify_code(email: str, code: str, purpose: str = "verify_email") -> bool:
         return False
 
 
+def _send_via_https_relay(to_email: str, subject: str, html_body: str, sender_label: str) -> None:
+    frontend = (settings.FRONTEND_URL or "").strip().rstrip("/")
+    if not frontend.startswith("https://"):
+        raise RuntimeError("No HTTPS mail relay configured.")
+
+    ts = str(int(time.time()))
+    body_hash = hashlib.sha256(html_body.encode("utf-8")).hexdigest()
+    normalized_to = to_email.strip().lower()
+    signing_msg = f"{ts}|{normalized_to}|{subject}|{body_hash}".encode("utf-8")
+    sig = hmac.new(settings.SMTP_PASSWORD.encode("utf-8"), signing_msg, hashlib.sha256).hexdigest()
+
+    resp = httpx.post(
+        f"{frontend}/api/mail/relay",
+        json={
+            "toEmail": normalized_to,
+            "subject": subject,
+            "htmlBody": html_body,
+            "senderLabel": sender_label,
+        },
+        headers={
+            "x-relay-timestamp": ts,
+            "x-relay-signature": sig,
+        },
+        timeout=20.0,
+    )
+    if resp.status_code != 200:
+        raise RuntimeError(f"HTTPS mail relay error ({resp.status_code}): {resp.text[:200]}")
+
+
 def _send_smtp_html(to_email: str, subject: str, html_body: str, sender_label: str = "Vibe Quiz") -> None:
     if not settings.is_smtp_configured:
         raise RuntimeError("SMTP credentials are not configured on the backend.")
@@ -103,12 +137,23 @@ def _send_smtp_html(to_email: str, subject: str, html_body: str, sender_label: s
     msg["To"] = to_email
     msg.attach(MIMEText(html_body, "html"))
 
-    with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=20) as server:
-        server.ehlo()
-        server.starttls()
-        server.ehlo()
-        server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-        server.sendmail(settings.SMTP_USER, [to_email], msg.as_string())
+    try:
+        # Resolve IPv4 explicitly first to avoid IPv6-only unreachable errors on cloud containers
+        ipv4 = socket.getaddrinfo(settings.SMTP_HOST, settings.SMTP_PORT, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+        with smtplib.SMTP(timeout=6) as server:
+            server.connect(ipv4, settings.SMTP_PORT)
+            server._host = settings.SMTP_HOST  # Preserve SNI/certificate hostname for TLS
+            server.ehlo()
+            server.starttls()
+            server.ehlo()
+            server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+            server.sendmail(settings.SMTP_USER, [to_email], msg.as_string())
+    except Exception as smtp_exc:
+        # Render Free tier blocks outbound SMTP port 587; relay securely over HTTPS via Vercel frontend
+        try:
+            _send_via_https_relay(to_email, subject, html_body, sender_label)
+        except Exception as relay_exc:
+            raise RuntimeError(f"SMTP failed ({smtp_exc}) and relay failed ({relay_exc})") from smtp_exc
 
 
 def send_verification_email(to_email: str, full_name: str | None = None, enforce_cooldown: bool = True) -> Tuple[bool, str]:
