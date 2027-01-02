@@ -103,9 +103,21 @@ def register_user(
     verified_flag = 1 if auto_verify else 0
 
     with get_db() as conn:
-        existing = conn.execute("SELECT id FROM users WHERE email = ?", (normalized,)).fetchone()
+        existing = conn.execute("SELECT * FROM users WHERE email = ?", (normalized,)).fetchone()
         if existing:
-            raise ValueError("An account with this email already exists.")
+            if bool(existing["email_verified"]):
+                raise ValueError("An account with this email already exists.")
+            conn.execute(
+                """
+                UPDATE users
+                SET full_name = ?, password_hash = ?, email_verified = ?, updated_at = ?
+                WHERE id = ?
+                """,
+                (full_name.strip(), pw_hash, verified_flag, now, existing["id"]),
+            )
+            token = _create_session(conn, existing["id"]) if auto_verify else None
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (existing["id"],)).fetchone()
+            return _row_to_user(row), token
 
         conn.execute(
             """

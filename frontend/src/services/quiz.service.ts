@@ -1,6 +1,14 @@
 import { Quiz, QuizCreationFormValues } from "@/types/quiz";
 import { Question, QuestionClientView, QuestionType, QuestionDifficulty } from "@/types/question";
-import { getApiUrl, getAuthHeaders, isExternalBackendConfigured } from "@/lib/api";
+import {
+  fetchWithRetry,
+  getApiUrl,
+  getAuthHeaders,
+  getAuthSessionUser,
+  getAuthToken,
+  getScopedStorageKey,
+  isExternalBackendConfigured,
+} from "@/lib/api";
 import { z } from "zod";
 
 const questionOptionSchema = z.object({
@@ -62,11 +70,23 @@ export interface IQuizService {
 const STORAGE_QUIZZES_KEY = "vibe_quiz_saved_quizzes";
 
 class MockQuizService implements IQuizService {
+  private getStorageKey(): string {
+    return getScopedStorageKey(STORAGE_QUIZZES_KEY);
+  }
+
   private getStoredQuizzes(): Record<string, Quiz> {
     if (typeof window === "undefined") return {};
     try {
-      const data = localStorage.getItem(STORAGE_QUIZZES_KEY);
-      return data ? JSON.parse(data) : {};
+      const scoped = localStorage.getItem(this.getStorageKey());
+      if (scoped) return JSON.parse(scoped);
+      // Migrate legacy unscoped key if present for the current account
+      const legacy = localStorage.getItem(STORAGE_QUIZZES_KEY);
+      if (legacy) {
+        localStorage.setItem(this.getStorageKey(), legacy);
+        localStorage.removeItem(STORAGE_QUIZZES_KEY);
+        return JSON.parse(legacy);
+      }
+      return {};
     } catch {
       return {};
     }
@@ -75,7 +95,7 @@ class MockQuizService implements IQuizService {
   private saveStoredQuizzes(quizzes: Record<string, Quiz>) {
     if (typeof window === "undefined") return;
     try {
-      localStorage.setItem(STORAGE_QUIZZES_KEY, JSON.stringify(quizzes));
+      localStorage.setItem(this.getStorageKey(), JSON.stringify(quizzes));
     } catch (e) {
       console.warn("Could not save quizzes to localStorage", e);
     }
@@ -161,7 +181,7 @@ class MockQuizService implements IQuizService {
       questions,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      userId: "usr_mock_12345",
+      userId: getAuthSessionUser()?.id || "guest",
       tags: [config.subject, config.topic, config.difficulty],
       customInstructions: config.customInstructions,
       sourceDocumentName: config.uploadedDocument?.fileName,
@@ -179,14 +199,22 @@ class MockQuizService implements IQuizService {
     all[quiz.id] = quiz;
     this.saveStoredQuizzes(all);
 
-    // Persist to SQLite backend when configured
-    if (typeof window !== "undefined" && isExternalBackendConfigured()) {
+    // Persist to SQLite backend when authenticated
+    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
       try {
-        await fetch(getApiUrl("/api/quizzes"), {
+        const res = await fetchWithRetry(getApiUrl("/api/quizzes"), {
           method: "POST",
           headers: getAuthHeaders(),
           body: JSON.stringify(quiz),
         });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.quiz) {
+            all[data.quiz.id] = data.quiz;
+            this.saveStoredQuizzes(all);
+            return data.quiz;
+          }
+        }
       } catch (e) {
         console.warn("Could not sync quiz to SQLite backend:", e);
       }
@@ -251,16 +279,20 @@ class MockQuizService implements IQuizService {
     all[updated.id] = updated;
     this.saveStoredQuizzes(all);
 
-    if (typeof window !== "undefined" && isExternalBackendConfigured()) {
+    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
       try {
-        const res = await fetch(getApiUrl("/api/quizzes"), {
+        const res = await fetchWithRetry(getApiUrl("/api/quizzes"), {
           method: "POST",
           headers: getAuthHeaders(),
           body: JSON.stringify(updated),
         });
         if (res.ok) {
           const data = await res.json();
-          if (data.quiz) return data.quiz;
+          if (data.quiz) {
+            all[data.quiz.id] = data.quiz;
+            this.saveStoredQuizzes(all);
+            return data.quiz;
+          }
         }
       } catch (e) {
         console.warn("Could not save quiz to SQLite backend:", e);
@@ -271,9 +303,9 @@ class MockQuizService implements IQuizService {
   }
 
   async getQuizById(id: string, includeAnswers = true): Promise<Quiz | null> {
-    if (typeof window !== "undefined" && isExternalBackendConfigured()) {
+    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
       try {
-        const res = await fetch(
+        const res = await fetchWithRetry(
           getApiUrl(`/api/quizzes/${encodeURIComponent(id)}?include_answers=${includeAnswers}`),
           {
             headers: getAuthHeaders(),
@@ -292,32 +324,47 @@ class MockQuizService implements IQuizService {
   }
 
   async getAllQuizzes(): Promise<Quiz[]> {
-    if (typeof window !== "undefined" && isExternalBackendConfigured()) {
+    const localMap = this.getStoredQuizzes();
+    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
       try {
-        const res = await fetch(getApiUrl("/api/quizzes"), {
+        const res = await fetchWithRetry(getApiUrl("/api/quizzes"), {
           headers: getAuthHeaders(),
         });
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data.quizzes)) {
-            return data.quizzes;
+            const remoteIds = new Set(data.quizzes.map((q: Quiz) => q.id));
+            const merged = [...data.quizzes];
+            // Preserve & sync any locally cached quizzes not yet in SQLite
+            for (const localQuiz of Object.values(localMap)) {
+              if (!remoteIds.has(localQuiz.id)) {
+                merged.push(localQuiz);
+                void fetch(getApiUrl("/api/quizzes"), {
+                  method: "POST",
+                  headers: getAuthHeaders(),
+                  body: JSON.stringify(localQuiz),
+                }).catch(() => {});
+              }
+            }
+            return merged.sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            );
           }
         }
       } catch {
         // Fallback to local cache
       }
     }
-    const all = this.getStoredQuizzes();
-    return Object.values(all).sort(
+    return Object.values(localMap).sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
   }
 
   async deleteQuiz(id: string): Promise<boolean> {
     let deletedRemotely = false;
-    if (typeof window !== "undefined" && isExternalBackendConfigured()) {
+    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
       try {
-        const res = await fetch(getApiUrl(`/api/quizzes/${encodeURIComponent(id)}`), {
+        const res = await fetchWithRetry(getApiUrl(`/api/quizzes/${encodeURIComponent(id)}`), {
           method: "DELETE",
           headers: getAuthHeaders(),
         });

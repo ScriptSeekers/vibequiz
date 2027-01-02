@@ -8,7 +8,6 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Eye, EyeOff, UserPlus, AlertCircle, ArrowRight, Check } from "lucide-react";
 import { signupSchema, SignupInput } from "@/lib/validations/auth";
 import { useAuthStore } from "@/features/auth/auth-store";
-import { getApiUrl, isExternalBackendConfigured } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -46,19 +45,6 @@ export default function SignupPage() {
     try {
       clearError();
       const requiresVerification = await signup(data);
-
-      // When using the SQLite FastAPI backend, /api/auth/signup already dispatches the OTP email.
-      if (!isExternalBackendConfigured()) {
-        try {
-          await fetch(getApiUrl("/api/auth/send-verification"), {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email: data.email, fullName: data.fullName }),
-          });
-        } catch (mailErr) {
-          console.warn("Verification email triggered in background:", mailErr);
-        }
-      }
 
       if (requiresVerification) {
         router.push(`/verify-email?email=${encodeURIComponent(data.email)}`);

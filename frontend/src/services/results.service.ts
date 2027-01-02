@@ -1,6 +1,13 @@
 import { Quiz } from "@/types/quiz";
 import { QuizResult, QuestionResultItem, TopicPerformance, PerformanceGrade } from "@/types/result";
-import { getApiUrl, getAuthHeaders, getAuthToken, isExternalBackendConfigured } from "@/lib/api";
+import {
+  fetchWithRetry,
+  getApiUrl,
+  getAuthHeaders,
+  getAuthToken,
+  getScopedStorageKey,
+  isExternalBackendConfigured,
+} from "@/lib/api";
 
 function normalizeTrueFalse(value: unknown): string {
   const s = String(value ?? "").trim().toLowerCase();
@@ -28,11 +35,22 @@ export interface IResultsService {
 const STORAGE_RESULTS_KEY = "vibe_quiz_saved_results";
 
 class MockResultsService implements IResultsService {
+  private getStorageKey(): string {
+    return getScopedStorageKey(STORAGE_RESULTS_KEY);
+  }
+
   private getStoredResults(): Record<string, QuizResult> {
     if (typeof window === "undefined") return {};
     try {
-      const data = localStorage.getItem(STORAGE_RESULTS_KEY);
-      return data ? JSON.parse(data) : {};
+      const scoped = localStorage.getItem(this.getStorageKey());
+      if (scoped) return JSON.parse(scoped);
+      const legacy = localStorage.getItem(STORAGE_RESULTS_KEY);
+      if (legacy) {
+        localStorage.setItem(this.getStorageKey(), legacy);
+        localStorage.removeItem(STORAGE_RESULTS_KEY);
+        return JSON.parse(legacy);
+      }
+      return {};
     } catch {
       return {};
     }
@@ -41,7 +59,7 @@ class MockResultsService implements IResultsService {
   private saveStoredResults(results: Record<string, QuizResult>) {
     if (typeof window === "undefined") return;
     try {
-      localStorage.setItem(STORAGE_RESULTS_KEY, JSON.stringify(results));
+      localStorage.setItem(this.getStorageKey(), JSON.stringify(results));
     } catch (e) {
       console.warn("Could not save results to localStorage", e);
     }
@@ -55,7 +73,7 @@ class MockResultsService implements IResultsService {
   ): Promise<QuizResult> {
     if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
       try {
-        const res = await fetch(getApiUrl("/api/results/evaluate"), {
+        const res = await fetchWithRetry(getApiUrl("/api/results/evaluate"), {
           method: "POST",
           headers: getAuthHeaders(),
           body: JSON.stringify({
@@ -264,9 +282,9 @@ class MockResultsService implements IResultsService {
     all[result.id] = result;
     this.saveStoredResults(all);
 
-    if (typeof window !== "undefined" && isExternalBackendConfigured()) {
+    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
       try {
-        await fetch(getApiUrl("/api/results"), {
+        await fetchWithRetry(getApiUrl("/api/results"), {
           method: "POST",
           headers: getAuthHeaders(),
           body: JSON.stringify(result),
@@ -278,9 +296,9 @@ class MockResultsService implements IResultsService {
   }
 
   async getResultById(resultId: string): Promise<QuizResult | null> {
-    if (typeof window !== "undefined" && isExternalBackendConfigured()) {
+    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
       try {
-        const res = await fetch(getApiUrl(`/api/results/${encodeURIComponent(resultId)}`), {
+        const res = await fetchWithRetry(getApiUrl(`/api/results/${encodeURIComponent(resultId)}`), {
           headers: getAuthHeaders(),
         });
         if (res.ok) {
@@ -296,23 +314,37 @@ class MockResultsService implements IResultsService {
   }
 
   async getAllResults(): Promise<QuizResult[]> {
-    if (typeof window !== "undefined" && isExternalBackendConfigured()) {
+    const localMap = this.getStoredResults();
+    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
       try {
-        const res = await fetch(getApiUrl("/api/results"), {
+        const res = await fetchWithRetry(getApiUrl("/api/results"), {
           headers: getAuthHeaders(),
         });
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data.results)) {
-            return data.results;
+            const remoteIds = new Set(data.results.map((r: QuizResult) => r.id));
+            const merged = [...data.results];
+            for (const localRes of Object.values(localMap)) {
+              if (!remoteIds.has(localRes.id)) {
+                merged.push(localRes);
+                void fetch(getApiUrl("/api/results"), {
+                  method: "POST",
+                  headers: getAuthHeaders(),
+                  body: JSON.stringify(localRes),
+                }).catch(() => {});
+              }
+            }
+            return merged.sort(
+              (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
+            );
           }
         }
       } catch {
         // Fallback to local cache
       }
     }
-    const all = this.getStoredResults();
-    return Object.values(all).sort(
+    return Object.values(localMap).sort(
       (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
     );
   }

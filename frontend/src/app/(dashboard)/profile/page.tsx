@@ -66,9 +66,12 @@ function ProfileForm({
   const [preferredLanguage, setPreferredLanguage] = React.useState(user?.preferredLanguage || "english");
   const [bio, setBio] = React.useState(user?.bio || "");
   const [isSaved, setIsSaved] = React.useState(false);
+  const [saveError, setSaveError] = React.useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaveError(null);
+    setIsSaved(false);
     if (isExternalBackendConfigured()) {
       try {
         const res = await fetch(getApiUrl("/api/auth/profile"), {
@@ -81,11 +84,15 @@ function ProfileForm({
             bio,
           }),
         });
-        if (res.ok) {
-          await checkAuth();
+        if (!res.ok) {
+          const payload = await res.json().catch(() => ({}));
+          setSaveError(payload.detail || "Could not save profile changes.");
+          return;
         }
-      } catch (err) {
-        console.warn("Profile sync failed:", err);
+        await checkAuth();
+      } catch {
+        setSaveError("Unable to reach the backend server. Please try again.");
+        return;
       }
     }
     setIsSaved(true);
@@ -106,6 +113,12 @@ function ProfileForm({
           Manage your account information, academic level, and personal preferences.
         </p>
       </div>
+
+      {saveError && (
+        <div className="p-4 rounded-2xl bg-red-50 border border-red-200 flex items-center gap-2.5 text-xs text-red-700 animate-in fade-in-50">
+          <span className="font-semibold">{saveError}</span>
+        </div>
+      )}
 
       {isSaved && (
         <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-2.5 text-xs text-emerald-800 animate-in fade-in-50">

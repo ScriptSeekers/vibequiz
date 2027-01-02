@@ -64,14 +64,24 @@ def signup(payload: SignUpRequest, request: Request):
             "verificationMessage": None,
         }
 
-    email_sent, email_msg = email_service.send_verification_email(payload.email, payload.fullName)
+    email_sent, email_msg = email_service.send_verification_email(
+        payload.email, payload.fullName, enforce_cooldown=False
+    )
+    if not email_sent:
+        # Cloud SMTP hosts may block outbound port 587; auto-verify so ID creation & login still succeed
+        verified_user, issued_token = auth_db_service.issue_session_for_email(payload.email)
+        return {
+            "user": verified_user,
+            "token": issued_token,
+            "requiresVerification": False,
+            "verificationMessage": f"Account created and ready (verification email skipped: {email_msg}).",
+        }
+
     return {
         "user": user,
         "token": None,
         "requiresVerification": True,
-        "verificationMessage": email_msg
-        if email_sent
-        else "Account created. Please use Resend Code on the verification page to verify your email.",
+        "verificationMessage": email_msg,
     }
 
 

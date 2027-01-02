@@ -43,6 +43,23 @@ export function getAuthToken(): string | null {
   }
 }
 
+export function getAuthSessionUser(): { id?: string; email?: string } | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem("vibe_quiz_auth_session");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.user || null;
+  } catch {
+    return null;
+  }
+}
+
+export function getScopedStorageKey(baseKey: string): string {
+  const email = getAuthSessionUser()?.email?.trim().toLowerCase();
+  return email ? `${baseKey}_${email}` : `${baseKey}_guest`;
+}
+
 export function getAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const token = getAuthToken();
   return {
@@ -61,13 +78,41 @@ const USER_DATA_CACHE_KEYS = [
 
 export function clearUserDataCaches(): void {
   if (typeof window === "undefined") return;
-  for (const key of USER_DATA_CACHE_KEYS) {
+  const scopedKeys = [
+    getScopedStorageKey("vibe_quiz_saved_quizzes"),
+    getScopedStorageKey("vibe_quiz_saved_results"),
+    "vibe_quiz_saved_quizzes_guest",
+    "vibe_quiz_saved_results_guest",
+    ...USER_DATA_CACHE_KEYS,
+  ];
+  for (const key of scopedKeys) {
     try {
       localStorage.removeItem(key);
     } catch {
       // Ignore storage errors
     }
   }
+}
+
+export async function fetchWithRetry(
+  url: string,
+  init: RequestInit = {},
+  retries = 1
+): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch(url, init);
+      if (res.status < 500 || attempt === retries) {
+        return res;
+      }
+    } catch (err) {
+      lastError = err;
+      if (attempt === retries) throw err;
+    }
+    await new Promise((r) => setTimeout(r, 1200));
+  }
+  throw lastError instanceof Error ? lastError : new Error("Request failed");
 }
 
 export function clearAllAuthAndDataCaches(): void {

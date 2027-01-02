@@ -95,7 +95,7 @@ export default function SettingsPage() {
   const handleResetHistory = async () => {
     clearUserDataCaches();
 
-    if (isExternalBackendConfigured()) {
+    if (isExternalBackendConfigured() && getAuthHeaders().Authorization) {
       try {
         await fetch(getApiUrl("/api/user/data"), {
           method: "DELETE",
