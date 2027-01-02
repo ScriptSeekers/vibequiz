@@ -65,6 +65,17 @@ export function completeMockVerification(email: string): UserProfile | null {
         isMock: true,
       })
     );
+    localStorage.removeItem("vibe_quiz_pending_verify_email");
+    try {
+      const tokenMapRaw = localStorage.getItem("vibe_quiz_verify_tokens");
+      if (tokenMapRaw) {
+        const tokenMap = JSON.parse(tokenMapRaw) as Record<string, string>;
+        delete tokenMap[emailKey];
+        localStorage.setItem("vibe_quiz_verify_tokens", JSON.stringify(tokenMap));
+      }
+    } catch {
+      // ignore
+    }
     sessionStorage.removeItem("vibe_quiz_pending_verify_email");
     sessionStorage.removeItem("vibe_quiz_verify_token");
     return account.user;
@@ -191,6 +202,10 @@ class MockAuthService implements IAuthService {
 
     if (typeof window !== "undefined") {
       try {
+        localStorage.setItem("vibe_quiz_pending_verify_email", emailKey);
+        const existingMap = JSON.parse(localStorage.getItem("vibe_quiz_verify_tokens") || "{}");
+        existingMap[emailKey] = mailPayload.verificationToken;
+        localStorage.setItem("vibe_quiz_verify_tokens", JSON.stringify(existingMap));
         sessionStorage.setItem("vibe_quiz_pending_verify_email", emailKey);
         sessionStorage.setItem("vibe_quiz_verify_token", mailPayload.verificationToken);
       } catch {

@@ -18,13 +18,16 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 function VerifyEmailForm() {
   const searchParams = useSearchParams();
   const { checkAuth } = useAuthStore();
-  const paramEmail = searchParams.get("email") || "";
+  const paramEmail = (searchParams.get("email") || "").trim();
   const [pendingEmail, setPendingEmail] = React.useState("");
+  const [manualEmail, setManualEmail] = React.useState("");
 
   React.useEffect(() => {
     if (paramEmail) return;
     try {
-      const pending = sessionStorage.getItem("vibe_quiz_pending_verify_email");
+      const pending =
+        localStorage.getItem("vibe_quiz_pending_verify_email") ||
+        sessionStorage.getItem("vibe_quiz_pending_verify_email");
       if (pending) {
         queueMicrotask(() => setPendingEmail(pending));
       }
@@ -33,7 +36,7 @@ function VerifyEmailForm() {
     }
   }, [paramEmail]);
 
-  const resolvedEmail = paramEmail || pendingEmail;
+  const resolvedEmail = (paramEmail || pendingEmail || manualEmail).trim().toLowerCase();
   const emailParam = resolvedEmail || "your email address";
 
   const [isLoading, setIsLoading] = React.useState(false);
@@ -61,6 +64,10 @@ function VerifyEmailForm() {
   }, [resendCooldown]);
 
   const onSubmit = async (data: VerifyEmailInput) => {
+    if (!resolvedEmail) {
+      setErrorMessage("Please enter the email address you signed up with.");
+      return;
+    }
     setIsLoading(true);
     setErrorMessage(null);
     setInfoMessage(null);
@@ -68,7 +75,14 @@ function VerifyEmailForm() {
       let verificationToken: string | undefined;
       if (typeof window !== "undefined") {
         try {
-          verificationToken = sessionStorage.getItem("vibe_quiz_verify_token") || undefined;
+          const mapRaw = localStorage.getItem("vibe_quiz_verify_tokens");
+          if (mapRaw) {
+            const tokenMap = JSON.parse(mapRaw) as Record<string, string>;
+            verificationToken = tokenMap[resolvedEmail];
+          }
+          if (!verificationToken) {
+            verificationToken = sessionStorage.getItem("vibe_quiz_verify_token") || undefined;
+          }
         } catch {
           // ignore
         }
@@ -77,7 +91,11 @@ function VerifyEmailForm() {
       const verifyRes = await fetch(getApiUrl("/api/auth/verify-code"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: resolvedEmail, code: data.code, verificationToken }),
+        body: JSON.stringify({
+          email: resolvedEmail,
+          code: data.code.replace(/\s+/g, "").trim(),
+          verificationToken,
+        }),
       });
 
       const payload = await verifyRes.json().catch(() => ({}));
@@ -93,6 +111,7 @@ function VerifyEmailForm() {
                 isMock: false,
               })
             );
+            localStorage.removeItem("vibe_quiz_pending_verify_email");
             sessionStorage.removeItem("vibe_quiz_pending_verify_email");
             sessionStorage.removeItem("vibe_quiz_verify_token");
           } catch {
@@ -135,6 +154,10 @@ function VerifyEmailForm() {
       }
       if (payload.verificationToken && typeof window !== "undefined") {
         try {
+          const mapRaw = localStorage.getItem("vibe_quiz_verify_tokens");
+          const tokenMap = mapRaw ? (JSON.parse(mapRaw) as Record<string, string>) : {};
+          tokenMap[resolvedEmail] = payload.verificationToken;
+          localStorage.setItem("vibe_quiz_verify_tokens", JSON.stringify(tokenMap));
           sessionStorage.setItem("vibe_quiz_verify_token", payload.verificationToken);
         } catch {
           // ignore
@@ -197,6 +220,21 @@ function VerifyEmailForm() {
             )}
 
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+              {!paramEmail && !pendingEmail && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="verifyEmailInput" required>
+                    Account Email
+                  </Label>
+                  <Input
+                    id="verifyEmailInput"
+                    type="email"
+                    placeholder="name@example.com"
+                    value={manualEmail}
+                    onChange={(e) => setManualEmail(e.target.value)}
+                  />
+                </div>
+              )}
+
               <div className="space-y-1.5">
                 <Label htmlFor="code" required>
                   6-Digit Verification Code

@@ -12,11 +12,22 @@ export async function POST(req: Request) {
     const result = await emailService.sendVerificationEmail(email, fullName);
 
     if (result.success) {
-      return NextResponse.json({
+      const res = NextResponse.json({
         success: true,
         message: result.message,
         verificationToken: result.verificationToken,
       });
+      if (result.verificationToken) {
+        const cookieVal = `${email.trim().toLowerCase()}|${result.verificationToken}`;
+        res.cookies.set("vq_verify_token", cookieVal, {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: process.env.NODE_ENV === "production",
+          path: "/",
+          maxAge: 15 * 60,
+        });
+      }
+      return res;
     } else {
       return NextResponse.json({ error: result.message }, { status: 500 });
     }
