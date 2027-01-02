@@ -3,9 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { X, Sparkles, LogOut, LogIn, UserPlus, ChevronRight } from "lucide-react";
+import { X, LogOut, LogIn, UserPlus, ChevronRight } from "lucide-react";
 import { DASHBOARD_NAV_ITEMS } from "./dashboard-sidebar";
 import { useAuthStore } from "@/features/auth/auth-store";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { cn } from "@/lib/utils";
 
 interface DashboardDrawerProps {
@@ -41,9 +42,7 @@ export function DashboardDrawer({ isOpen, onClose }: DashboardDrawerProps) {
         {/* Drawer Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-lg bg-gradient-to-tr from-primary-purple to-vibe-blue flex items-center justify-center text-white">
-              <Sparkles className="w-4 h-4" />
-            </div>
+            <BrandLogo size={34} />
             <span className="font-heading font-bold text-slate-900 text-lg">Menu</span>
           </div>
           <button

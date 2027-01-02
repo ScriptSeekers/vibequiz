@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Sparkles, Menu, X, ArrowRight, BookOpen, Layers, Info, CreditCard } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
@@ -49,9 +50,7 @@ export function Navbar() {
           className="flex items-center gap-2.5 group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-purple rounded-xl p-1"
           aria-label="Vibe Quiz Home"
         >
-          <div className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl bg-gradient-to-tr from-primary-purple via-vibe-blue to-vibe-pink flex items-center justify-center text-white shadow-md shadow-primary-purple/20 transition-transform group-hover:scale-105">
-            <Sparkles className="w-5 h-5 sm:w-6 sm:h-6" />
-          </div>
+          <BrandLogo size={42} className="shadow-sm transition-transform group-hover:scale-105" priority />
           <div className="flex flex-col">
             <span className="font-heading text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900 leading-none">
               Vibe<span className="text-primary-purple">Quiz</span>

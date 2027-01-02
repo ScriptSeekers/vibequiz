@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { Sparkles, ArrowLeft, ShieldCheck, Zap } from "lucide-react";
+import { ArrowLeft, ShieldCheck, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { BrandLogo } from "@/components/ui/brand-logo";
 
 export default function AuthLayout({
   children,
@@ -16,9 +17,7 @@ export default function AuthLayout({
           className="flex items-center gap-2.5 group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-purple rounded-xl p-1"
           aria-label="Back to Vibe Quiz Home"
         >
-          <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-primary-purple via-vibe-blue to-vibe-pink flex items-center justify-center text-white shadow-md shadow-primary-purple/20 group-hover:scale-105 transition-transform">
-            <Sparkles className="w-5 h-5" />
-          </div>
+          <BrandLogo size={38} className="shadow-sm group-hover:scale-105 transition-transform" priority />
           <span className="font-heading text-xl font-extrabold tracking-tight text-slate-900">
             Vibe<span className="text-primary-purple">Quiz</span>
           </span>

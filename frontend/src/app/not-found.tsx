@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { Sparkles, ArrowLeft, Home, Compass } from "lucide-react";
+import { ArrowLeft, Home, Compass } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { BrandLogo } from "@/components/ui/brand-logo";
 
 export default function NotFound() {
   return (
@@ -9,9 +10,7 @@ export default function NotFound() {
       {/* Header */}
       <header className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between">
         <Link href="/" className="flex items-center gap-2.5">
-          <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-primary-purple via-vibe-blue to-vibe-pink flex items-center justify-center text-white shadow-xs">
-            <Sparkles className="w-5 h-5" />
-          </div>
+          <BrandLogo size={38} />
           <span className="font-heading text-xl font-bold tracking-tight text-slate-900">
             Vibe<span className="text-primary-purple">Quiz</span>
           </span>

@@ -4,7 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Sparkles,
   LayoutDashboard,
   PlusCircle,
   BookOpen,
@@ -19,6 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/features/auth/auth-store";
 import { Badge } from "@/components/ui/badge";
+import { BrandLogo } from "@/components/ui/brand-logo";
 
 export const DASHBOARD_NAV_ITEMS = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
@@ -51,9 +51,7 @@ export function DashboardSidebar() {
           href="/dashboard"
           className="flex items-center gap-2.5 group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-purple rounded-xl"
         >
-          <div className="h-10 w-10 rounded-xl bg-gradient-to-tr from-primary-purple via-vibe-blue to-vibe-pink flex items-center justify-center text-white shadow-md shadow-primary-purple/20 transition-transform group-hover:scale-105">
-            <Sparkles className="w-5 h-5" />
-          </div>
+          <BrandLogo size={40} className="shadow-sm transition-transform group-hover:scale-105" priority />
           <div className="flex flex-col">
             <span className="font-heading text-xl font-extrabold tracking-tight text-slate-900 leading-none">
               Vibe<span className="text-primary-purple">Quiz</span>

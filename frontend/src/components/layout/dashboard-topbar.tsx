@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Sparkles, Menu, Plus, Bell } from "lucide-react";
+import { Menu, Plus, Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BrandLogo } from "@/components/ui/brand-logo";
 import { DashboardDrawer } from "./dashboard-drawer";
 
 export function DashboardTopbar() {
@@ -15,9 +16,7 @@ export function DashboardTopbar() {
         {/* Mobile Left: Logo & Home Link */}
         <div className="flex items-center gap-3 lg:hidden">
           <Link href="/dashboard" className="flex items-center gap-2">
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-primary-purple via-vibe-blue to-vibe-pink flex items-center justify-center text-white shadow-xs">
-              <Sparkles className="w-5 h-5" />
-            </div>
+            <BrandLogo size={36} priority />
             <span className="font-heading text-lg font-extrabold tracking-tight text-slate-900">
               Vibe<span className="text-primary-purple">Quiz</span>
             </span>
