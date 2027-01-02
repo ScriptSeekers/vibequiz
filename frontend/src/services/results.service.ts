@@ -6,7 +6,7 @@ import {
   getAuthHeaders,
   getAuthToken,
   getScopedStorageKey,
-  isExternalBackendConfigured,
+  isApiBackendConfigured,
 } from "@/lib/api";
 
 function normalizeTrueFalse(value: unknown): string {
@@ -71,7 +71,7 @@ class MockResultsService implements IResultsService {
     timeSpentSeconds: number,
     attemptId?: string
   ): Promise<QuizResult> {
-    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
+    if (isApiBackendConfigured() && getAuthToken()) {
       try {
         const res = await fetchWithRetry(getApiUrl("/api/results/evaluate"), {
           method: "POST",
@@ -282,7 +282,7 @@ class MockResultsService implements IResultsService {
     all[result.id] = result;
     this.saveStoredResults(all);
 
-    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
+    if (isApiBackendConfigured() && getAuthToken()) {
       try {
         await fetchWithRetry(getApiUrl("/api/results"), {
           method: "POST",
@@ -296,7 +296,7 @@ class MockResultsService implements IResultsService {
   }
 
   async getResultById(resultId: string): Promise<QuizResult | null> {
-    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
+    if (isApiBackendConfigured() && getAuthToken()) {
       try {
         const res = await fetchWithRetry(getApiUrl(`/api/results/${encodeURIComponent(resultId)}`), {
           headers: getAuthHeaders(),
@@ -315,7 +315,7 @@ class MockResultsService implements IResultsService {
 
   async getAllResults(): Promise<QuizResult[]> {
     const localMap = this.getStoredResults();
-    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
+    if (isApiBackendConfigured() && getAuthToken()) {
       try {
         const res = await fetchWithRetry(getApiUrl("/api/results"), {
           headers: getAuthHeaders(),
@@ -323,19 +323,12 @@ class MockResultsService implements IResultsService {
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data.results)) {
-            const remoteIds = new Set(data.results.map((r: QuizResult) => r.id));
-            const merged = [...data.results];
-            for (const localRes of Object.values(localMap)) {
-              if (!remoteIds.has(localRes.id)) {
-                merged.push(localRes);
-                void fetch(getApiUrl("/api/results"), {
-                  method: "POST",
-                  headers: getAuthHeaders(),
-                  body: JSON.stringify(localRes),
-                }).catch(() => {});
-              }
+            const remoteMap: Record<string, QuizResult> = {};
+            for (const r of data.results as QuizResult[]) {
+              remoteMap[r.id] = r;
             }
-            return merged.sort(
+            this.saveStoredResults(remoteMap);
+            return (data.results as QuizResult[]).sort(
               (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
             );
           }

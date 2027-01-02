@@ -43,3 +43,5 @@ env/
 *.db-shm
 *.db-wal
 backend/data/
+.data/
+frontend/.data/

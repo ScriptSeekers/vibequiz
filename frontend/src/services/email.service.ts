@@ -46,10 +46,11 @@ export const emailService = {
    */
   async sendVerificationEmail(
     toEmail: string,
-    userName?: string
-  ): Promise<{ success: boolean; message: string; verificationToken?: string }> {
+    userName?: string,
+    overrideCode?: string
+  ): Promise<{ success: boolean; message: string; verificationToken?: string; code?: string }> {
     const normalizedEmail = toEmail.trim().toLowerCase();
-    const code = crypto.randomInt(100000, 1000000).toString();
+    const code = (overrideCode || crypto.randomInt(100000, 1000000).toString()).trim();
     const expiresAt = Date.now() + 15 * 60 * 1000; // 15 mins expiry
     const nonce = crypto.randomBytes(12).toString("hex");
     const sig = signOtpPayload(normalizedEmail, expiresAt, nonce, code);
@@ -96,6 +97,7 @@ export const emailService = {
         success: true,
         message: "Verification code sent to " + normalizedEmail,
         verificationToken,
+        code,
       };
     } catch (err: unknown) {
       console.error("Failed to send verification email:", err);
@@ -147,14 +149,15 @@ export const emailService = {
   /**
    * Sends password reset link/code
    */
-  async sendPasswordResetEmail(toEmail: string): Promise<boolean> {
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
-    verificationCodes[toEmail.toLowerCase()] = { code, expiresAt: Date.now() + 15 * 60 * 1000 };
+  async sendPasswordResetEmail(toEmail: string, overrideCode?: string): Promise<boolean> {
+    const normalizedEmail = toEmail.trim().toLowerCase();
+    const code = (overrideCode || crypto.randomInt(100000, 1000000).toString()).trim();
+    verificationCodes[normalizedEmail] = { code, expiresAt: Date.now() + 15 * 60 * 1000 };
 
     try {
       await transporter.sendMail({
         from: `"Vibe Quiz Security" <${smtpUser}>`,
-        to: toEmail,
+        to: normalizedEmail,
         subject: `Reset your Vibe Quiz password (${code})`,
         html: `
           <div style="font-family: sans-serif; max-width: 500px; padding: 24px; border: 1px solid #e2e8f0; border-radius: 16px;">

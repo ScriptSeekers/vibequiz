@@ -11,7 +11,7 @@ import {
   getAuthHeaders,
   getAuthToken,
   getScopedStorageKey,
-  isExternalBackendConfigured,
+  isApiBackendConfigured,
 } from "@/lib/api";
 import { useAttemptStore } from "@/features/quiz-attempt/attempt-store";
 import { useQuizStore } from "@/features/quiz-generation/quiz-store";
@@ -38,7 +38,7 @@ async function migrateGuestCachesToActiveAccount(): Promise<void> {
   const resultItems = Object.values(guestResults);
   if (quizItems.length === 0 && resultItems.length === 0) return;
 
-  if (isExternalBackendConfigured() && getAuthToken()) {
+  if (isApiBackendConfigured() && getAuthToken()) {
     for (const q of quizItems) {
       try {
         await fetchWithRetry(getApiUrl("/api/quizzes"), {
@@ -177,7 +177,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     } catch {
       // Proceed with local cleanup even if server signout fails
     } finally {
-      if (isExternalBackendConfigured()) {
+      if (isApiBackendConfigured()) {
         clearUserDataCaches();
       }
       useAttemptStore.getState().resetAttempt();

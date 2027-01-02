@@ -27,7 +27,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { useAuthStore } from "@/features/auth/auth-store";
-import { clearUserDataCaches, getApiUrl, getAuthHeaders, isExternalBackendConfigured } from "@/lib/api";
+import { clearUserDataCaches, getApiUrl, getAuthHeaders, isApiBackendConfigured } from "@/lib/api";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -64,7 +64,7 @@ export default function SettingsPage() {
       return;
     }
 
-    if (isExternalBackendConfigured()) {
+    if (isApiBackendConfigured()) {
       try {
         const res = await fetch(getApiUrl("/api/auth/change-password"), {
           method: "POST",
@@ -95,7 +95,7 @@ export default function SettingsPage() {
   const handleResetHistory = async () => {
     clearUserDataCaches();
 
-    if (isExternalBackendConfigured() && getAuthHeaders().Authorization) {
+    if (isApiBackendConfigured() && getAuthHeaders().Authorization) {
       try {
         await fetch(getApiUrl("/api/user/data"), {
           method: "DELETE",

@@ -31,6 +31,14 @@ export function isExternalBackendConfigured(): boolean {
   return Boolean(resolveApiBaseUrl());
 }
 
+/**
+ * Same-origin Next.js API routes (backed by Private Vercel Blob / local store)
+ * are always available in the browser, or an external Render SQLite API when NEXT_PUBLIC_API_URL is set.
+ */
+export function isApiBackendConfigured(): boolean {
+  return typeof window !== "undefined";
+}
+
 export function getAuthToken(): string | null {
   if (typeof window === "undefined") return null;
   try {

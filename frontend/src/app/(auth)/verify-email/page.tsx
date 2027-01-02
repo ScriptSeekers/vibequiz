@@ -7,7 +7,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { MailCheck, RefreshCw, CheckCircle2, AlertCircle, ArrowRight } from "lucide-react";
 import { verifyEmailSchema, VerifyEmailInput } from "@/lib/validations/auth";
-import { getApiUrl, isExternalBackendConfigured } from "@/lib/api";
+import { getApiUrl, isApiBackendConfigured } from "@/lib/api";
 import { useAuthStore } from "@/features/auth/auth-store";
 import { completeMockVerification } from "@/services/auth.service";
 import { Button } from "@/components/ui/button";
@@ -117,7 +117,7 @@ function VerifyEmailForm() {
           } catch {
             // ignore storage failure
           }
-        } else if (!isExternalBackendConfigured()) {
+        } else if (!isApiBackendConfigured()) {
           completeMockVerification(resolvedEmail);
         }
         await checkAuth();

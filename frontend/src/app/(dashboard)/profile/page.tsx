@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useAuthStore } from "@/features/auth/auth-store";
-import { getApiUrl, getAuthHeaders, isExternalBackendConfigured } from "@/lib/api";
+import { getApiUrl, getAuthHeaders, isApiBackendConfigured } from "@/lib/api";
 import { User, CheckCircle2, LogIn, UserPlus } from "lucide-react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -72,7 +72,7 @@ function ProfileForm({
     e.preventDefault();
     setSaveError(null);
     setIsSaved(false);
-    if (isExternalBackendConfigured()) {
+    if (isApiBackendConfigured()) {
       try {
         const res = await fetch(getApiUrl("/api/auth/profile"), {
           method: "PATCH",

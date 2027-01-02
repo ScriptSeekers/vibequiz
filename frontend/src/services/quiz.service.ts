@@ -7,7 +7,7 @@ import {
   getAuthSessionUser,
   getAuthToken,
   getScopedStorageKey,
-  isExternalBackendConfigured,
+  isApiBackendConfigured,
 } from "@/lib/api";
 import { z } from "zod";
 
@@ -199,8 +199,8 @@ class MockQuizService implements IQuizService {
     all[quiz.id] = quiz;
     this.saveStoredQuizzes(all);
 
-    // Persist to SQLite backend when authenticated
-    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
+    // Persist to server database when authenticated
+    if (isApiBackendConfigured() && getAuthToken()) {
       try {
         const res = await fetchWithRetry(getApiUrl("/api/quizzes"), {
           method: "POST",
@@ -279,7 +279,7 @@ class MockQuizService implements IQuizService {
     all[updated.id] = updated;
     this.saveStoredQuizzes(all);
 
-    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
+    if (isApiBackendConfigured() && getAuthToken()) {
       try {
         const res = await fetchWithRetry(getApiUrl("/api/quizzes"), {
           method: "POST",
@@ -295,7 +295,7 @@ class MockQuizService implements IQuizService {
           }
         }
       } catch (e) {
-        console.warn("Could not save quiz to SQLite backend:", e);
+        console.warn("Could not save quiz to server database:", e);
       }
     }
 
@@ -303,7 +303,7 @@ class MockQuizService implements IQuizService {
   }
 
   async getQuizById(id: string, includeAnswers = true): Promise<Quiz | null> {
-    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
+    if (isApiBackendConfigured() && getAuthToken()) {
       try {
         const res = await fetchWithRetry(
           getApiUrl(`/api/quizzes/${encodeURIComponent(id)}?include_answers=${includeAnswers}`),
@@ -325,7 +325,7 @@ class MockQuizService implements IQuizService {
 
   async getAllQuizzes(): Promise<Quiz[]> {
     const localMap = this.getStoredQuizzes();
-    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
+    if (isApiBackendConfigured() && getAuthToken()) {
       try {
         const res = await fetchWithRetry(getApiUrl("/api/quizzes"), {
           headers: getAuthHeaders(),
@@ -333,20 +333,12 @@ class MockQuizService implements IQuizService {
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data.quizzes)) {
-            const remoteIds = new Set(data.quizzes.map((q: Quiz) => q.id));
-            const merged = [...data.quizzes];
-            // Preserve & sync any locally cached quizzes not yet in SQLite
-            for (const localQuiz of Object.values(localMap)) {
-              if (!remoteIds.has(localQuiz.id)) {
-                merged.push(localQuiz);
-                void fetch(getApiUrl("/api/quizzes"), {
-                  method: "POST",
-                  headers: getAuthHeaders(),
-                  body: JSON.stringify(localQuiz),
-                }).catch(() => {});
-              }
+            const remoteMap: Record<string, Quiz> = {};
+            for (const q of data.quizzes as Quiz[]) {
+              remoteMap[q.id] = q;
             }
-            return merged.sort(
+            this.saveStoredQuizzes(remoteMap);
+            return (data.quizzes as Quiz[]).sort(
               (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
             );
           }
@@ -362,7 +354,7 @@ class MockQuizService implements IQuizService {
 
   async deleteQuiz(id: string): Promise<boolean> {
     let deletedRemotely = false;
-    if (typeof window !== "undefined" && isExternalBackendConfigured() && getAuthToken()) {
+    if (isApiBackendConfigured() && getAuthToken()) {
       try {
         const res = await fetchWithRetry(getApiUrl(`/api/quizzes/${encodeURIComponent(id)}`), {
           method: "DELETE",

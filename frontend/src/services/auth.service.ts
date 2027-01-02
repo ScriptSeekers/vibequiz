@@ -1,7 +1,6 @@
 import { UserProfile } from "@/types/user";
 import { MOCK_USER } from "@/mocks/users";
 import { LoginInput, SignupInput, ForgotPasswordInput, ResetPasswordInput, VerifyEmailInput } from "@/lib/validations/auth";
-import { isExternalBackendConfigured } from "@/lib/api";
 import { SqliteAuthService } from "./sqlite-auth.service";
 
 export interface AuthSession {
@@ -269,10 +268,9 @@ class MockAuthService implements IAuthService {
 
 /**
  * Singleton export of the Auth Service.
- * Uses SqliteAuthService (FastAPI + SQLite backend on Render via NEXT_PUBLIC_API_URL),
- * with MockAuthService as an offline fallback when no backend URL is configured.
+ * Routes all authentication calls through the backend API:
+ * - External FastAPI + SQLite on Render when NEXT_PUBLIC_API_URL is configured
+ * - Same-origin Next.js API routes backed by Private Vercel Blob when NEXT_PUBLIC_API_URL is unset
  */
 export const authService: IAuthService =
-  typeof window !== "undefined" && isExternalBackendConfigured()
-    ? new SqliteAuthService()
-    : new MockAuthService();
+  typeof window !== "undefined" ? new SqliteAuthService() : new MockAuthService();

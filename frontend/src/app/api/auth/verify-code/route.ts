@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { issueSessionForEmail, verifyStoredOtpCode } from "@/lib/server-db";
 import { emailService } from "@/services/email.service";
 
 export async function POST(req: NextRequest) {
@@ -6,7 +7,10 @@ export async function POST(req: NextRequest) {
     const { email, code, verificationToken } = await req.json();
 
     if (!email || !code) {
-      return NextResponse.json({ error: "Email and code are required" }, { status: 400 });
+      return NextResponse.json(
+        { detail: "Email and code are required", error: "Email and code are required" },
+        { status: 400 }
+      );
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
@@ -24,20 +28,30 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    const isValidInDb = await verifyStoredOtpCode(normalizedEmail, "verify_email", cleanedCode);
     const isValid =
+      isValidInDb ||
       emailService.verifyCode(normalizedEmail, cleanedCode, verificationToken) ||
       (cookieToken ? emailService.verifyCode(normalizedEmail, cleanedCode, cookieToken) : false);
 
-    if (isValid) {
-      const res = NextResponse.json({ success: true, message: "Email successfully verified" });
-      res.cookies.delete("vq_verify_token");
-      return res;
-    } else {
-      return NextResponse.json({ error: "Invalid or expired verification code" }, { status: 400 });
+    if (!isValid) {
+      return NextResponse.json(
+        { detail: "Invalid or expired verification code", error: "Invalid or expired verification code" },
+        { status: 400 }
+      );
     }
+
+    const issued = await issueSessionForEmail(normalizedEmail);
+    const res = NextResponse.json({
+      success: true,
+      message: "Email successfully verified",
+      ...(issued ? { user: issued.user, token: issued.token } : {}),
+    });
+    res.cookies.delete("vq_verify_token");
+    return res;
   } catch (err: unknown) {
     console.error("Verification error:", err);
     const msg = err instanceof Error ? err.message : "Failed to verify code";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return NextResponse.json({ detail: msg, error: msg }, { status: 500 });
   }
 }
